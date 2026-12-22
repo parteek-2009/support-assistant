@@ -44,3 +44,11 @@ Overlap by id: 0. Overlap by link: 0.
 My ids differ from the reference ids, so I match conversations by link.
 
 **Why I locked them before storing anything:** If all the chats go into the knowledge base and I then test with 50 of them, those questions and answers are already there. That is cheating, and I cannot see whether the assistant can handle new questions.
+
+## 2026-12-22 · V0 · Facts
+
+Resolved 14 contradictions. Left 8 rows unconfirmed. Owner: Kabir for product rows, Tara for billing rows.
+
+Most conflicts were old values or human mistakes in conversations, so the fact sheet stayed. I confirmed 1 unconfirmed row because Tara really did it in 2 conversations. I left the other 8 because I found no proof for them.
+
+Details are in `docs/v0/conflicts.md`.

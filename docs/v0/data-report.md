@@ -2,6 +2,17 @@
 
 Each of the 300 conversations in [conversations.jsonl](conversations.jsonl) has one label and a one-line reason in [rungs.jsonl](rungs.jsonl). The 20 approved examples retain their labels.
 
+## V0 results
+
+| File | What it shows | My number |
+|---|---|---|
+| `docs/v0/conversations.jsonl` | My parse of the raw exports | 300 conversations |
+| `docs/v0/data-report.md` | The rung split | kb 38.0% / account 20.7% / bug 10.0% / ops 31.3% |
+| My score from Step 11 | How good my agent's labels were | 95.7% agreement (287 of 300) |
+| `docs/v0/heldout-ids.txt` and `ingest-set.jsonl` | The exam, locked away | 50 + 250 |
+| `kb/facts.md` | The facts a human confirmed | 82 confirmed rows |
+
+
 | Rung | What resolution required | Count | Percent |
 | --- | --- | ---: | ---: |
 | `kb` | Past cases or documentation | 114 | 38.0% |
