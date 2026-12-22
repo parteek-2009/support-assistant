@@ -50,12 +50,9 @@ Commit `d35b77e7c03083bcbb6d1539502e601d5054b921` — Complete V0: facts, confli
 
 The five approved V0 files are committed. No push was made.
 
-```text
-## main...origin/main [gone]
-?? environment/
-```
+The user committed `environment/` in `7fc8398e5451e6dd75def5f92874ce3c8db7530d` (Add Larkline environment). The access rules in `AGENTS.md` still apply.
 
-There are no pending tracked changes. Leave `environment/` untracked. Git reports the local tracking reference for `origin/main` as gone.
+Git reports the local tracking reference for `origin/main` as gone.
 
 ## Suggested skills
 
