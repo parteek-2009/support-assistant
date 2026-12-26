@@ -94,3 +94,21 @@ Other open questions are in [docs/v1/questions.md](docs/v1/questions.md#open-que
 - **Unclear questions.** I want the assistant to write a question Meera can send to the customer and explain privately what’s missing and why it can’t answer yet.
 - **Citations.** The links are for Meera to check the answer. When she presses Copy, only the customer-facing text goes to the clipboard.
 - **Small edits.** I’m leaving automatic learning from small tweaks out of V1 because it’s a big task on its own. We’ll still save the original and final drafts, the rating and any feedback. Clear instructions from Meera still apply to future replies.
+
+## V1 · knowledge store
+
+Decision: Neon for now.
+
+Why: it does both meaning search and BM25 search in one place, and I can start today.
+
+I rejected: Tiger Data because it closed new signups until January 4, I may move to it later.
+
+I rejected: Supabase because it has no BM25 inside it, so I would have to run it in my Python app, which is an extra headache and complexity.
+
+## V1 · cards
+
+One card is either a solved `kb` question in the customer’s own words with the final support reply, or one section of a help page.
+
+I excluded the 50 held-out conversations, unsolved questions, `account`, `bug` and `ops` issues, internal notes and historical prices. I also removed greetings and quoted text.
+
+Masked 7 emails and 4 phone numbers.
