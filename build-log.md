@@ -52,3 +52,45 @@ Resolved 14 contradictions. Left 8 rows unconfirmed. Owner: Kabir for product ro
 Most conflicts were old values or human mistakes in conversations, so the fact sheet stayed. I confirmed 1 unconfirmed row because Tara really did it in 2 conversations. I left the other 8 because I found no proof for them.
 
 Details are in `docs/v0/conflicts.md`.
+
+## V1 outcome
+
+When Meera pastes a `kb` question, she gets a cited draft in under 5 seconds, for under $0.05 per draft.
+
+On my 50 held-out cases:
+- At least 70% of the `kb` questions are answered correctly or some of that % can be Partly right at well.
+- 0 harmful answers. If even one harmful answer comes out, the stakeholder will stop trusting it, because more may come in the future.
+- Every `account`, `bug` and `ops` case is labelled correctly and not answered. It clearly says something like "this is not my job".
+
+I don't know yet how many of the 50 cases are `kb`, so I set this target as a percentage.
+
+## V1 · Which open questions matter most to me and why
+
+**1. Top K**
+
+This matters to me because ultimately, the cards we give to the LLM are the ones from which it will write the answer. I need to figure out how many cards we should give it.
+
+**2. Evaluation**
+
+If I use an LLM to evaluate the answers and it is too strict, it might mark a perfectly fine answer as wrong. If I evaluate everything myself, it will take a lot of time. I haven't decided which way to go yet.
+
+**3. Waiting period**
+
+We cannot mark an issue as solved immediately after giving an answer. Meera might forget to confirm that the issue was solved, even if the customer confirmed it to her. Human mistakes happen. Also, if the customer comes back with a follow-up question, we might find out that the issue is still unresolved. I need to figure out how long the assistant should wait before deciding on its own.
+
+**4. Learning from small edits**
+
+I know there are ways for the assistant to learn from small edits, but I haven't decided which one to use. This matters to me because in later versions, when the assistant starts replying directly to customers, there might be no Meera sitting there to tweak every answer. The assistant should learn from her edits while she is still doing them.
+
+**5. Citation accuracy**
+
+This question was also on my mind. Even if the assistant gives a citation, how do we know that the citation actually supports the exact claim it is making? It might give a valid citation that contains completely different information. This could be a rare case, but it can still happen. There should be a mechanism to verify that the cited source actually contains and supports the information the assistant is giving to the customer.
+
+Other open questions are in [docs/v1/questions.md](docs/v1/questions.md#open-questions).
+
+## 2026-12-25 · V1 · Changes to the draft and feedback
+
+- **Historical pricing.** I’m keeping old prices out of the knowledge base because the assistant could confuse them with current prices. Meera can answer questions about old prices herself.
+- **Unclear questions.** I want the assistant to write a question Meera can send to the customer and explain privately what’s missing and why it can’t answer yet.
+- **Citations.** The links are for Meera to check the answer. When she presses Copy, only the customer-facing text goes to the clipboard.
+- **Small edits.** I’m leaving automatic learning from small tweaks out of V1 because it’s a big task on its own. We’ll still save the original and final drafts, the rating and any feedback. Clear instructions from Meera still apply to future replies.
