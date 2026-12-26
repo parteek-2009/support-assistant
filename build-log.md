@@ -112,3 +112,33 @@ One card is either a solved `kb` question in the customer’s own words with the
 I excluded the 50 held-out conversations, unsolved questions, `account`, `bug` and `ops` issues, internal notes and historical prices. I also removed greetings and quoted text.
 
 Masked 7 emails and 4 phone numbers.
+
+## 2026-12-25 · V1 · embeddings model
+Decision:      fastembed BAAI/bge-small-en-v1.5, 384 dimensions.
+Why:           It is free and it is just one thing to set up. It uses our own server's
+               memory, and I am okay with that trade-off.
+I rejected:    Cloudflare, because it is basically the same model with extra setup, which
+               makes things complex for no reason. OpenAI looked good, but bge-small is
+               simpler and free. MiniLM, because it only reads 256 word pieces.
+Still unsure:  Whether the server I deploy on will have enough memory for the model.
+
+## V1 · Search approach
+
+| Option | Right | Partly | Not sure | Wrong | Harmful | Tokens per question | $ per question |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| (a) Whole KB in the prompt | 23 | 8 | 19 | 0 | 0 | 19,195 | $0.001954 |
+| (b) Keyword only | 24 | 7 | 18 | 0 | 1 | 4,281 | $0.000462 |
+| (c) Hybrid | 23 | 8 | 19 | 0 | 0 | 4,270 | $0.000460 |
+
+**I chose** hybrid search with the confirmed fact sheet in the prompt because it was the cheapest, fastest and produced zero harmful answers.
+
+**I rejected** option A because it gets more expensive as the knowledge base grows, and option B because it produced one harmful answer.
+
+**The numbers said** option B got one more answer right than option C, **and I decided** that one extra right answer wasn't worth risking the stakeholder's trust.
+
+## V1 · models
+
+Understand: GPT-6 Luna (`gpt-6-luna`).
+Write: GPT-6.1 Terra (`gpt-6.1-terra`).
+Cost per draft: $0.006825 estimated (arithmetic: [(300 × $0.10 + 50 × $0.50) + (4,770 × $1 + 400 × $5)] ÷ 1,000,000).
+Facts in every Terra prompt: 82 confirmed rows from `kb/facts.md`, about 3,232 tokens.
