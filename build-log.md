@@ -142,3 +142,44 @@ Understand: GPT-6 Luna (`gpt-6-luna`).
 Write: GPT-6.1 Terra (`gpt-6.1-terra`).
 Cost per draft: $0.006825 estimated (arithmetic: [(300 × $0.10 + 50 × $0.50) + (4,770 × $1 + 400 × $5)] ÷ 1,000,000).
 Facts in every Terra prompt: 82 confirmed rows from `kb/facts.md`, about 3,232 tokens.
+
+## V1 · Deterministic checks
+
+**Decision:** I will use five deterministic checks after Terra generates a draft.
+
+| # | Check |
+|---|---|
+| 1 | Every citation ID must belong to a retrieved card or confirmed fact. |
+| 2 | Every quotation must exist word for word in its source. |
+| 3 | The reply must not contain prohibited promises. |
+| 4 | Every dollar amount must exist in the confirmed facts. |
+| 5 | Every answer must have at least one citation unless the assistant is unsure. |
+
+**My promise-word list:**
+
+| # | Pattern | # | Pattern |
+|---|---|---|---|
+| 1 | guaranteed | 9 | I promise |
+| 2 | fixed by [deadline] | 10 | we guarantee |
+| 3 | back up by [deadline] | 11 | you won't lose |
+| 4 | resolved by [deadline] | 12 | will definitely |
+| 5 | will be refunded within [duration] | 13 | will be fixed within [duration] |
+| 6 | we will refund | 14 | I'll email you |
+| 7 | you will receive a refund | 15 | I'll get back to you |
+| 8 | refund back within [duration] | | |
+
+Deadlines and durations can vary. Account for contractions, capitalisation and negative statements such as “not guaranteed.”
+
+I included follow-up promises because Meera can personally email customers, but our V1 assistant cannot.
+
+**The $99 problem:** I chose strict prompting in Terra's instructions to prevent it from quoting $99 to new Growth customers. Check 4 alone cannot prevent this because both $99 and $129 exist in the confirmed facts.
+
+**What can slip through:** In B40, the assistant trusted the Connected sender status even though it was outdated. None of the five checks directly catches this contextual mistake.
+
+**Failure handling:** If any check fails, tell Terra what failed and retry once. If it fails again, show both drafts privately to Meera, including drafts without citations. Mark them “Checks failed” with confidence “Not sure.” Meera can edit or override them with a recorded reason. Never hide a failed draft or automatically send it.
+
+**I rejected** adding an LLM judge to the production pipeline for V1. We will use it during evaluation instead.
+
+## V1 · UI
+
+I chose free shadcn/ui components with React and Vite for the clickable mockup. This lets me test Meera’s workflow while I wait for Pro access. For the actual frontend, I plan to use Pro components, including affectUI Pro, with FastAPI serving the built files.
