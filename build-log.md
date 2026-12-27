@@ -183,3 +183,33 @@ I included follow-up promises because Meera can personally email customers, but 
 ## V1 · UI
 
 I chose free shadcn/ui components with React and Vite for the clickable mockup. This lets me test Meera’s workflow while I wait for Pro access. For the actual frontend, I plan to use Pro components, including affectUI Pro, with FastAPI serving the built files.
+
+### V1 · Retrieved cards and citations
+
+**Decision.** Meera can inspect all eight cards sent to Terra in a right-hand panel. Each card is marked **Cited** or **Not cited**. Clickable citations stay beside the sentences they support.
+
+**Why.** I want Meera to see what the search returned and quickly check the evidence behind each claim.
+
+### V1 · Citation highlighting
+
+**Decision.** Highlight the exact supporting words when Meera opens a citation.
+
+**Why.** After reviewing the mockup, I realised that opening the source alone still requires Meera to find the relevant information herself. Highlighting the exact evidence makes verification faster and improves transparency.
+
+## V1 · Tracing and personal data masking
+
+**Decision:** I chose Langfuse because its free plan is sufficient for V1 and it provides tracing, cost monitoring, execution timings and feedback tracking.
+
+**What I will trace:** Understand, Search, Write and Safety Checks, including the time and cost of each stage.
+
+**Privacy:** Emails and phone numbers will be masked by our Python backend before sending any data to Langfuse.
+
+**Verification:** Successfully sent a test trace with four simulated stages and confirmed that both email and phone number were masked.
+
+## V1 · Hosting
+
+**Decision:** I chose Railway because it supports our FastAPI backend and allows the embedding model to remain loaded in memory while the application is running.
+
+**I rejected:** Vercel because of potential cold starts and model reloading, Render because of its slow wake-up time, and FastAPI Cloud because of its limited free computing hours.
+
+**Still unsure:** Whether Railway's free 0.5 GB RAM will be sufficient. I will measure memory consumption and response times after the first deployment.

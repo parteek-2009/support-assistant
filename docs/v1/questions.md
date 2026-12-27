@@ -64,8 +64,8 @@ Use confirmed facts for current prices, trial length and refund rules. Keep hist
 
 1. For each `kb` question, run keyword search and semantic search independently, in parallel.
 2. Combine the results, remove duplicates and rerank by relevance.
-3. Give the writer the top K cards. The value of K is still open.
-4. Cite only what the writer used. If it gets five cards and uses two, Meera sees those two citations.
+3. Give Terra the top 8 cards after reranking. Meera can inspect all 8 in the right-hand panel.
+4. Cite only the cards and confirmed facts that directly support each claim. For example, if the draft cites 2 of the 8 cards, Meera can still inspect the other 6.
 
 ## Writing the draft
 
@@ -154,20 +154,20 @@ Imagine the customer sees the draft directly, without Meera reviewing it. Could 
 
 - **Sidebar** — Start a **New Conversation** or return to a customer’s conversation. The customer’s name can be the conversation title. similarly chatgpt's or claude's side pannel so something like that.
 - **Customer draft** — Meera edits the reply in place. She must give a thumbs up or down before pressing **Done**. **Done** saves it as final in that conversation and reveals **Copy**. Copy puts only the customer-facing text on the clipboard. Meera’s clickable citations and their links stay out of the copied reply. To change a final reply, press **Edit**, make the change and press **Done** again.
-- **Citations inside the draft** — Place each clickable citation directly beside the sentence it supports. If two sources support the same sentence, show both citations there. Show all citations inline without a separate panel.
+- **Citations inside the draft** — Place each clickable citation directly beside the sentence it supports. If two sources support the same sentence, show both citations there.
+- **Retrieved cards** — Show all 8 cards sent to Terra in a panel on the right. Mark a card **Cited** if the draft links to it and **Not cited** otherwise. These labels tell Meera which cards the draft cites. They don’t tell her which cards influenced Terra’s wording.
 - **Alongside the draft** — Show the label. Display **High**, **Medium** or **Low** in a small, separate confidence box outside the draft. If a check still fails after the retry, show **Checks failed** and set confidence to **Not sure**.
 - **Cost and time** — After every draft, show Meera the exact cost and the exact time it took to generate that draft.
 - **Private chat** — Show the reasons for confidence, unanswered questions, conflicts, failed checks and requests for confirmation. Meera can leave feedback with her rating. A **thumbs down** always requires a written explanation. With a **thumbs up**, she can leave the draft unchanged or make small edits without explaining them, unless she overrides a safety check.
 
 ## Open questions
 
-1. **Top K.** How many reranked cards should the writer receive?
-2. **Evaluation.** Who judges whether the draft would solve the customer’s problem? The choice between human review and an LLM is open. Under the current [repository rules](../../AGENTS.md), only the human can open the answer key.
-3. **Waiting period.** How long should the assistant wait after Meera sends a reply before checking whether it can mark the issue as solved automatically?
-4. **Citation accuracy.** How will the assistant verify that a cited source actually supports the exact claim it makes, including all relevant conditions and exceptions, even when the citation is valid and confidence is High?
-5. **Ingest.** How do we bring the help docs, confirmed facts and eligible conversations into the knowledge base?
-6. **Storage and search.** Where do we store the knowledge base and run keyword and semantic searches?
-7. **Personal data.** How do we handle personal data in conversations, cards, feedback and traces?
-8. **Guardrails.** What guardrails do we need in V1, and how will we enforce each one?
-9. **Cleaning.** When we clean a conversation, what exactly do we remove and what do we keep in the original words?
-10. **Card format.** What does one complete card look like, and which fields does it contain?
+1. **Evaluation.** Who judges whether the draft would solve the customer’s problem? The choice between human review and an LLM is open. Under the current [repository rules](../../AGENTS.md), only the human can open the answer key.
+2. **Waiting period.** How long should the assistant wait after Meera sends a reply before checking whether it can mark the issue as solved automatically?
+3. **Citation accuracy.** How will the assistant verify that a cited source actually supports the exact claim it makes, including all relevant conditions and exceptions, even when the citation is valid and confidence is High?
+4. **Ingest.** How do we bring the help docs, confirmed facts and eligible conversations into the knowledge base?
+5. **Storage and search.** Where do we store the knowledge base and run keyword and semantic searches?
+6. **Personal data.** How do we handle personal data in conversations, cards, feedback and traces?
+7. **Guardrails.** What guardrails do we need in V1, and how will we enforce each one?
+8. **Cleaning.** When we clean a conversation, what exactly do we remove and what do we keep in the original words?
+9. **Card format.** What does one complete card look like, and which fields does it contain?
