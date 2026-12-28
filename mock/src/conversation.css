@@ -59,7 +59,7 @@
 .bubble,
 .reply-text,
 .reply-editor,
-.attempts p,
+.failed-draft p,
 .excerpt p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -267,8 +267,7 @@
   width: fit-content;
   max-width: 90%;
 }
-.feedback-prompt,
-.reason {
+.feedback-prompt {
   display: block;
   font-size: 13px;
   font-weight: 540;
@@ -306,10 +305,6 @@
   height: 31px;
   width: 31px;
 }
-.reason input {
-  font-weight: 430;
-  margin-top: 8px;
-}
 .handoff h3 {
   margin-top: 16px;
   font-size: 17px;
@@ -339,28 +334,18 @@
 .error-block button {
   margin-top: 14px;
 }
-.attempts > div {
+.failed-draft {
   border: 1px solid var(--color-border);
   padding: 14px;
   border-radius: 10px;
-  margin-bottom: 12px;
+  margin: 12px 0;
   background: #fff;
 }
-.attempts .chosen {
-  border-color: #919196;
-}
-.attempts .section-heading {
-  align-items: start;
+.failed-draft .section-heading {
   flex-wrap: wrap;
 }
-.attempts .section-heading small {
-  color: #9f3422;
-}
-.attempts p {
-  margin: 9px 0;
-}
-.attempts button:not(.citation) {
-  margin-top: 5px;
+.failed-draft p {
+  margin-top: 9px;
 }
 .saved-reply {
   align-self: end;
@@ -850,8 +835,7 @@
     font-size: 14px;
   }
   .private-input textarea,
-  .followup textarea,
-  .reason input {
+  .followup textarea {
     font-size: 16px;
   }
   .saved-actions button {
@@ -860,9 +844,6 @@
   }
   .label-tag,
   .confidence {
-    font-size: 11px;
-  }
-  .attempts .section-heading small {
     font-size: 11px;
   }
   .draft-head {

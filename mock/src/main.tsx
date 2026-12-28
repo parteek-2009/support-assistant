@@ -36,10 +36,10 @@ import {
   library,
   missingInfo,
   total,
+  withFeedback,
   type Turn,
   type Conversation,
   type SourcePreview,
-  type Message,
 } from './demo'
 import { Composer, Examples, Modal, Sources, Tip, EvidenceIcon } from './controls'
 import { Customer, PastTurn, Review } from './Review'
@@ -112,7 +112,6 @@ function Workspace({ logout }: { logout: () => void }) {
   const [chats, setChats] = useState(seed)
   const [active, select] = useState<string | null>(null)
   const [input, write] = useState('')
-  const [short, setShort] = useState(false)
   const [collapsed, collapse] = useState(false)
   const [drawer, openDrawer] = useState(false)
   const [filter, setFilter] = useState('')
@@ -187,11 +186,10 @@ function Workspace({ logout }: { logout: () => void }) {
   function draft(retry = false) {
     const q = retry ? t!.question : (chat?.input ?? input).trim()
     if (!q || t?.status === 'working') return
-    const turn = createTurn(q, retry ? undefined : t, retry, short)
+    const turn = createTurn(q, retry ? undefined : t, retry)
     const c = chat ?? { id: crypto.randomUUID(), title: shortTitle(q), turns: [], input: '', solved: false }
     const next = {
       ...c,
-      solved: false,
       input: '',
       turns: [...(retry ? c.turns.slice(0, -1) : c.turns), turn],
     }
@@ -215,31 +213,19 @@ function Workspace({ logout }: { logout: () => void }) {
   }
 
   function save() {
-    if (!t || missingInfo(t) || t.saving) return
+    if (!t || t.status !== 'review' || !t.original || missingInfo(t) || t.saving) return
     patch({ saving: true })
     window.setTimeout(() => {
       if (t.scenario === 'saveError' && !t.saveError) {
         patchTurn(t.id, { saveError: true, saving: false })
         return
       }
-      const text = t.feedback.trim()
-      if (/shorter|brief|concise/i.test(text)) setShort(true)
-      const comments: Message[] = text
-        ? [
-            ...t.messages,
-            {
-              author: 'Meera',
-              text,
-              ratingReason: t.rating === 'down' && !t.messages.some((m) => m.ratingReason),
-            },
-          ]
-        : t.messages
       patchTurn(t.id, {
         saving: false,
         saveError: false,
         status: 'saved',
         feedback: '',
-        messages: comments,
+        messages: withFeedback(t),
         savedAt: Date.now(),
       })
     }, 580)
@@ -254,8 +240,7 @@ function Workspace({ logout }: { logout: () => void }) {
     }
     requestAnimationFrame(() => document.getElementById('customer-input')?.focus())
   }
-  const canContinue =
-    t?.status === 'saved' || (t?.status === 'review' && !t.original && t.scenario !== 'failed')
+  const canContinue = t?.status === 'saved' || (t?.status === 'review' && !t.original)
   const compose = (
     <Composer
       value={chat?.input ?? input}
@@ -402,11 +387,12 @@ function Workspace({ logout }: { logout: () => void }) {
             <Menu />
           </Button>
           <strong>{chat?.title || 'Vesper'}</strong>
-          {chat && canContinue && (
+          {chat && (canContinue || chat.solved) && (
             <Button
               size="sm"
               variant="ghost"
               aria-pressed={chat.solved}
+              title={chat.solved ? 'Mark as open' : 'Mark as solved'}
               className="solve"
               onClick={() => update(chat.id, { solved: !chat.solved })}
             >
@@ -436,18 +422,7 @@ function Workspace({ logout }: { logout: () => void }) {
                 ))}
                 <div ref={current} className="turn" key={t.id}>
                   <Customer t={t} />
-                  <Review
-                    t={t}
-                    inspect={inspect}
-                    patch={patch}
-                    save={save}
-                    setShort={setShort}
-                    retry={() => draft(true)}
-                    reopen={() => {
-                      patch({ status: 'review', savedAt: undefined })
-                      update(chat!.id, { solved: false })
-                    }}
-                  />
+                  <Review t={t} inspect={inspect} patch={patch} save={save} retry={() => draft(true)} />
                 </div>
               </div>
               {canContinue && <div className="next-question">{compose}</div>}

@@ -4,12 +4,12 @@ export const examples = [
   ['Sender issue', 'My senders aren’t working. Can you help?', 'Clarification'],
   ['Refund request', 'Can I get a refund for my last payment?', 'Ops handoff'],
   ['Two questions', 'How much is Growth? Also, why did my emails stop yesterday?', 'Mixed request'],
-  ['Checks failed', 'How many credits come with Growth? Please guarantee it.', 'Review two attempts'],
+  ['Checks failed', 'How many credits come with Growth? Please guarantee it.', 'Failed retry'],
   ['Corrected reply', 'What is the current monthly price for Growth?', 'Successful retry'],
   ['Search interrupted', 'How many seats come with Growth?', 'Retry search'],
   ['Save interrupted', 'Can unused credits roll over to next month?', 'Retry save'],
   ['Conflicting sources', 'How many senders can I connect on Growth?', 'Check the plan limit'],
-  ['Unconfirmed billing rule', 'Can we pay for our annual plan by bank transfer?', 'Ask Meera'],
+  ['Unconfirmed billing rule', 'Can we pay for our annual plan by bank transfer?', 'Billing handoff'],
 ] as const
 export const stages = ['Understand', 'Search', 'Write', 'Safety checks']
 export type Evidence = {
@@ -92,7 +92,7 @@ export type Confidence = 'High' | 'Medium' | 'Low' | 'Not sure'
 // The same card can support different claims. Each citation selects its own exact passage.
 export type CitationRef = { n: number; quote: string }
 type Claim = { line: string; refs: CitationRef[] }
-export type Message = { text: string; author: 'Meera' | 'Assistant'; ratingReason?: boolean }
+type Message = { text: string; author: 'Meera'; ratingReason?: boolean }
 export type Turn = {
   id: string
   question: string
@@ -113,37 +113,20 @@ export type Turn = {
   feedback: string
   messages: Message[]
   edited: boolean
-  choice?: number
-  reason: string
+  failedDraft?: string
   savedAt?: number
   saving?: boolean
   saveError?: boolean
 }
 export type Conversation = { id: string; title: string; turns: Turn[]; input: string; solved: boolean }
 const creditsRef: CitationRef = { n: 1, quote: '5,000 credits per month' }
-export const billingRef: CitationRef = {
-  n: 1,
-  quote: 'We can accept a bank transfer for this annual subscription.',
-}
-export const attempts = [
-  {
-    reply: 'We guarantee that Growth includes 5,000 credits per month.',
-    reason: 'The guarantee is an unauthorised promise.',
-    refs: [creditsRef],
-  },
-  {
-    reply: 'Growth includes 5,000 credits each month.',
-    reason: 'The reply is missing a citation.',
-    refs: [],
-  },
-]
 export const feedbackPrompt = 'What needs changing?'
 export function missingInfo(t: Turn) {
+  if (t.failedDraft) return 'The final draft failed safety checks.'
   if (!t.reply.trim()) return 'Enter a reply to continue.'
   if (!t.rating) return 'Rate this draft to continue.'
   if (t.rating === 'down' && !t.feedback.trim() && !t.messages.some((m) => m.ratingReason))
     return 'Add a reason in private chat.'
-  if (t.scenario === 'failed' && !t.reason.trim()) return 'Give a reason to override the check.'
   return ''
 }
 export function classify(q: string, previous?: Turn, retry = false): Reason {
@@ -205,19 +188,20 @@ const lines = {
     refs: [{ n: 1, quote: 'Unused credits do not roll over. The balance resets to the plan amount at renewal.' }],
   },
 }
-export function createTurn(question: string, previous?: Turn, retry = false, short = false): Turn {
+export function createTurn(question: string, previous?: Turn, retry = false): Turn {
   const scenario = classify(question, previous, retry)
   let labels: Label[] = ['kb']
   let confidence: Confidence = 'High'
   let first = 0
   let claims: Claim[] = []
   let note = ''
+  let failedDraft: string | undefined
   switch (scenario) {
     case 'growth':
     case 'corrected':
     case 'mixed':
       claims = [lines.price]
-      if (!short && scenario !== 'mixed') claims.push(lines.includes)
+      if (scenario !== 'mixed') claims.push(lines.includes)
       note =
         'The current Growth price matches the confirmed fact and the plan guide. This price is for a new subscription.'
       if (scenario === 'corrected')
@@ -242,13 +226,11 @@ export function createTurn(question: string, previous?: Turn, retry = false, sho
       first = 4
       confidence = 'Medium'
       claims = [lines.senders]
-      note =
-        'The confirmed limit and the guide in card 1 both say 10 senders. A sample reply in card 8 says 8. Check both sources before copying.'
+      note = 'The plan guide confirms 10 senders. A past reply gives a different limit. Check the guide before copying.'
       break
     case 'billing':
       confidence = 'Not sure'
-      note =
-        'The sample reply in card 1 mentions bank transfers, but the fact sheet doesn’t confirm this payment method.'
+      note = 'The fact sheet doesn’t confirm bank transfers. Ask Tara to check the payment options before replying.'
       break
     case 'rollover':
     case 'saveError':
@@ -259,8 +241,9 @@ export function createTurn(question: string, previous?: Turn, retry = false, sho
     case 'failed':
       first = 1
       confidence = 'Not sure'
-      note =
-        'Both drafts need review. Check the credit allowance against the plan guide before deciding whether to override.'
+      // Keep the failed retry out of the customer reply and follow-up context.
+      failedDraft = 'Growth includes 5,000 credits each month.'
+      note = 'The retry still lacks a citation. Check the plan guide and handle this reply manually.'
       break
     case 'searchError':
       confidence = 'Not sure'
@@ -297,7 +280,7 @@ export function createTurn(question: string, previous?: Turn, retry = false, sho
   }
   const hasSearch = labels.includes('kb')
   const cards =
-    !hasSearch || ['unknown', 'searchError'].includes(scenario)
+    !hasSearch || ['unknown', 'billing', 'searchError'].includes(scenario)
       ? []
       : [library[first], ...library.filter((_, i) => i !== first)]
   if (scenario === 'conflict')
@@ -306,13 +289,6 @@ export function createTurn(question: string, previous?: Turn, retry = false, sho
       title: 'Earlier sender reply',
       source: 'Sample conversation · Conflicting reply',
       body: 'Customer: How many senders can I connect on Growth?\n\nSupport: You can connect 8 senders.',
-    }
-  if (scenario === 'billing')
-    cards[0] = {
-      kind: 'Conversation',
-      title: 'Annual payments',
-      source: 'Sample conversation · Unconfirmed rule',
-      body: 'Customer: Can we pay by bank transfer?\n\nSupport: We can accept a bank transfer for this annual subscription.',
     }
   const reply = claims.map((c) => c.line).join(' ')
   const seconds = !hasSearch
@@ -345,7 +321,7 @@ export function createTurn(question: string, previous?: Turn, retry = false, sho
     feedback: '',
     messages: [],
     edited: false,
-    reason: '',
+    failedDraft,
   }
 }
 
@@ -353,7 +329,13 @@ export function evidence(t: Turn, n: number) {
   return n === 0 ? fact : t.cards[n - 1]
 }
 export function cited(t: Turn) {
-  return t.scenario === 'failed' ? attempts[t.choice ?? 0].refs : t.claims.flatMap((c) => c.refs)
+  return t.claims.flatMap((c) => c.refs)
+}
+export function withFeedback(t: Turn): Message[] {
+  const text = t.feedback.trim()
+  if (!text) return t.messages
+  const ratingReason = t.rating === 'down' && !t.messages.some((message) => message.ratingReason)
+  return [...t.messages, { author: 'Meera', text, ratingReason }]
 }
 export const total = (values: number[]) => values.reduce((a, b) => a + b, 0)
 export const time = (n: number) =>

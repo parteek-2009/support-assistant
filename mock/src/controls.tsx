@@ -300,7 +300,7 @@ export function Sources({ turn: t, inspect }: { turn: Turn; inspect: (card: Evid
 }
 
 export function Reply({ turn: t, inspect }: { turn: Turn; inspect: (card: SourcePreview) => void }) {
-  if (t.edited || t.scenario === 'failed') {
+  if (t.edited) {
     const originalRefs = cited(t)
     return (
       <>
@@ -330,7 +330,7 @@ export function Reply({ turn: t, inspect }: { turn: Turn; inspect: (card: Source
   )
 }
 
-export function Citation({
+function Citation({
   reference: { n, quote },
   turn,
   inspect,
