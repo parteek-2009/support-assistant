@@ -1,0 +1,479 @@
+{
+  "schema_version": 2,
+  "project": {
+    "name": "support-assistant",
+    "mode": "init",
+    "profile": "prototype",
+    "objective": "Meera pastes a customer message and gets a cited, checked draft she can edit and send",
+    "constraints": [],
+    "non_goals": [],
+    "trust_boundary": "local repository",
+    "created_at": "2026-12-27T08:53:09.711Z",
+    "updated_at": "2026-12-28T10:39:34.211Z"
+  },
+  "policy": {
+    "ponytail": "full",
+    "autonomy": "human-in-the-loop",
+    "learned_rule_promotion": "human-required",
+    "cleanup": "propose-only",
+    "traces": {
+      "storage": "local",
+      "commit_raw": false,
+      "redact_secrets": true
+    }
+  },
+  "lifecycle": {
+    "phase": "planning",
+    "status": "active",
+    "active_task": null,
+    "blocker": null,
+    "next_action": "Create requirement-linked implementation tasks with executable gates, then run genesis plan check."
+  },
+  "commands": {},
+  "workflow": {
+    "type": "new-product",
+    "started_at": "2026-12-27T08:53:09.712Z",
+    "spec_check": {
+      "at": "2026-12-28T10:39:22.665Z",
+      "source_hash": "5d2d845b007cbc3391138a4034c44998e661676376e3eccba530bf6006a58775",
+      "requirements": [
+        "AC-1",
+        "AC-10",
+        "AC-11",
+        "AC-12",
+        "AC-13",
+        "AC-14",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "FR-1",
+        "FR-10",
+        "FR-11",
+        "FR-12",
+        "FR-13",
+        "FR-14",
+        "FR-15",
+        "FR-16",
+        "FR-17",
+        "FR-18",
+        "FR-19",
+        "FR-2",
+        "FR-20",
+        "FR-21",
+        "FR-22",
+        "FR-23",
+        "FR-24",
+        "FR-25",
+        "FR-26",
+        "FR-27",
+        "FR-3",
+        "FR-4",
+        "FR-5",
+        "FR-6",
+        "FR-7",
+        "FR-8",
+        "FR-9",
+        "NFR-1",
+        "NFR-10",
+        "NFR-11",
+        "NFR-12",
+        "NFR-2",
+        "NFR-3",
+        "NFR-4",
+        "NFR-5",
+        "NFR-6",
+        "NFR-7",
+        "NFR-8",
+        "NFR-9"
+      ]
+    },
+    "plan_check": null,
+    "plan_approval": null
+  },
+  "artifacts": [
+    {
+      "id": "SPEC-1",
+      "type": "specification",
+      "path": "SPEC.md",
+      "status": "approved",
+      "requirements": [
+        "AC-1",
+        "AC-10",
+        "AC-11",
+        "AC-12",
+        "AC-13",
+        "AC-14",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "FR-1",
+        "FR-10",
+        "FR-11",
+        "FR-12",
+        "FR-13",
+        "FR-14",
+        "FR-15",
+        "FR-16",
+        "FR-17",
+        "FR-18",
+        "FR-19",
+        "FR-2",
+        "FR-20",
+        "FR-21",
+        "FR-22",
+        "FR-23",
+        "FR-24",
+        "FR-25",
+        "FR-26",
+        "FR-27",
+        "FR-3",
+        "FR-4",
+        "FR-5",
+        "FR-6",
+        "FR-7",
+        "FR-8",
+        "FR-9",
+        "NFR-1",
+        "NFR-10",
+        "NFR-11",
+        "NFR-12",
+        "NFR-2",
+        "NFR-3",
+        "NFR-4",
+        "NFR-5",
+        "NFR-6",
+        "NFR-7",
+        "NFR-8",
+        "NFR-9"
+      ],
+      "source_hash": "5d2d845b007cbc3391138a4034c44998e661676376e3eccba530bf6006a58775",
+      "approval": {
+        "human": "Parteek Saini",
+        "reason": "Approved V1 specification updates following both live dry runs, including masking, performance measurements, contextual answers and out-of-scope handling.",
+        "at": "2026-12-28T10:39:33.893Z",
+        "source_hash": "5d2d845b007cbc3391138a4034c44998e661676376e3eccba530bf6006a58775"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "VOLUME-V1",
+      "text": "Cost examples use 20 drafts per day over 30 days, with a separate sensitivity case of 60 Terra retries. Confirm actual volume.",
+      "status": "superseded",
+      "source": "docs/v1/research.md#L21-L28",
+      "recorded_at": "2026-12-27T09:01:18.601Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": [],
+      "superseded_by": "COST-V1"
+    },
+    {
+      "id": "PROMPT-V1",
+      "text": "The latest request says every prompt. The draft counts 3232 additional fact tokens for Luna as well as the original Terra allowance. Confirm this interpretation before finalising the estimate.",
+      "status": "superseded",
+      "source": "SPEC.md#cost-at-the-planning-volume",
+      "recorded_at": "2026-12-27T09:01:18.801Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": [],
+      "superseded_by": "TERRA-FACTS-V1"
+    },
+    {
+      "id": "BUDGET-V1",
+      "text": "Per-stage budgets derived from simulated timings and outage behaviours are proposals awaiting human decisions.",
+      "status": "superseded",
+      "source": "SPEC.md#not-from-the-human",
+      "recorded_at": "2026-12-27T09:01:18.992Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": [],
+      "superseded_by": "TIME-V1"
+    }
+  ],
+  "invariants": [
+    {
+      "id": "REPO-SCOPE",
+      "text": "Never inspect restricted exam content, the human-only key or secrets. Genesis scans for this draft used a temporary allowlist. Reapply file scoping before any further command that reads the whole repository. No approvals or product code during specification.",
+      "source": "AGENTS.md",
+      "recorded_at": "2026-12-27T09:01:17.403Z",
+      "paths": [],
+      "tags": []
+    }
+  ],
+  "decisions": [
+    {
+      "id": "EVIDENCE-V1",
+      "title": "Knowledge and retrieval",
+      "text": "Neon PostgreSQL, local FastEmbed BAAI/bge-small-en-v1.5 with 384 dimensions, parallel BM25 and exact cosine, RRF and eight cards. Include confirmed facts in the prompts.",
+      "status": "accepted",
+      "source": "build-log.md#L98-L144",
+      "recorded_at": "2026-12-27T09:01:17.593Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": []
+    },
+    {
+      "id": "REVIEW-V1",
+      "title": "Human review and safety",
+      "text": "Luna understands and Terra drafts. Check citations, quotes, promises, amounts and citation presence. Retry once and show both failed attempts privately. Meera rates, finalises, copies and sends. Overrides require a separate recorded reason.",
+      "status": "superseded",
+      "source": "build-log.md#L139-L195",
+      "recorded_at": "2026-12-27T09:01:17.804Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": [],
+      "superseded_by": "REVIEW-SIMPLE-V1"
+    },
+    {
+      "id": "STACK-V1",
+      "title": "Application and privacy",
+      "text": "Serve React and Vite with Python FastAPI on Railway. Use a passcode for the whole app and mask emails and phone numbers before tracing in Langfuse.",
+      "status": "accepted",
+      "source": "build-log.md#L183-L215",
+      "recorded_at": "2026-12-27T09:01:18.002Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": []
+    },
+    {
+      "id": "TERRA-FACTS-V1",
+      "title": "Confirmed facts go only to Terra",
+      "text": "Luna receives the customer message and conversation history without the fact sheet. Only Terra receives the 82 confirmed rows, including on retry. The estimated model cost per draft is USD 0.006825 before retries.",
+      "status": "accepted",
+      "source": "SPEC.md#L47-L48",
+      "recorded_at": "2026-12-27T09:10:13.211Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": [],
+      "supersedes": "PROMPT-V1"
+    },
+    {
+      "id": "FEEDBACK-V1",
+      "title": "Store V1 feedback for human review",
+      "text": "Keep original and final replies, rating, reason and feedback together. Link masked feedback to the original Langfuse trace. No feedback model call, automatic interpretation, learning, preference changes or knowledge base writes. Use the final reply only as same-conversation context. Billing confirmation is separate and applies only to the current reply.",
+      "status": "superseded",
+      "source": "build-log.md#L217-L221",
+      "recorded_at": "2026-12-27T10:12:10.704Z",
+      "paths": [
+        "SPEC.md",
+        "docs/v1/questions.md",
+        "docs/v1/ui.md"
+      ],
+      "tags": [],
+      "superseded_by": "FEEDBACK-SIMPLE-V1"
+    },
+    {
+      "id": "REVIEW-SIMPLE-V1",
+      "title": "Manual review and one private failed retry",
+      "text": "Luna understands and Terra drafts with simple confidence labels. Apply the five deterministic checks and retry once. Show only a failed retry privately, read-only, with Checks failed, Not sure and the reason. No selection, override, finalisation or copying of failed content. Meera checks highlighted evidence and edits before Done. Do not add semantic verification or post-edit checks. Final replies are read-only and copyable. Meera alone sends.",
+      "status": "accepted",
+      "source": "SPEC.md#L55-L114",
+      "recorded_at": "2026-12-27T10:57:36.123Z",
+      "paths": [
+        "SPEC.md",
+        "docs/v1/ui.md"
+      ],
+      "tags": [],
+      "supersedes": "REVIEW-V1"
+    },
+    {
+      "id": "FEEDBACK-SIMPLE-V1",
+      "title": "Store feedback and leave unconfirmed billing unanswered",
+      "text": "Keep the original and final reply, rating, reason and comments together. Attach masked feedback to the same Langfuse trace. Feedback triggers no model call, interpretation, learning or knowledge base changes. Use final wording only as same-thread context. Unconfirmed financial rules receive Not sure with a private explanation, no confirmation path and no customer answer.",
+      "status": "accepted",
+      "source": "SPEC.md#L64-L65",
+      "recorded_at": "2026-12-27T10:57:36.343Z",
+      "paths": [
+        "SPEC.md",
+        "docs/v1/questions.md",
+        "docs/v1/ui.md"
+      ],
+      "tags": [],
+      "supersedes": "FEEDBACK-V1"
+    },
+    {
+      "id": "RESOLUTION-MANUAL-V1",
+      "title": "Manual resolution and searchable history",
+      "text": "Only Meera changes the solved status manually. No timers, automatic confirmation detection or automatic reopening. Keep search by title and customer message. Test independent issue splitting with Luna on the live pipeline. The mock is scripted.",
+      "status": "accepted",
+      "source": "build-log.md#L223-L227",
+      "recorded_at": "2026-12-27T10:57:36.614Z",
+      "paths": [
+        "SPEC.md",
+        "docs/v1/ui.md"
+      ],
+      "tags": []
+    },
+    {
+      "id": "UI-COMPONENTS-V1",
+      "title": "Free V1 production components",
+      "text": "Use free shadcn/ui for the mockup and the V1 React and Vite production interface. V1 can ship without Pro access. Evaluate affectUI Pro later as an optional upgrade.",
+      "status": "accepted",
+      "source": "SPEC.md#L158-L159",
+      "recorded_at": "2026-12-27T11:29:59.411Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": []
+    },
+    {
+      "id": "OUTAGES-V1",
+      "title": "Keep unsaved work in the open tab",
+      "text": "Keep unsaved changes only in tab memory and warn about refresh or close. Manually retry the failed step for Luna, Terra, Neon search or save, FastEmbed and Railway. Require full search and confirmed saves before Copy. If Langfuse fails, keep drafting, checking and saving to Neon, including messages.duration_ms and messages.cost_usd. Flag missed traces without backup or replay.",
+      "status": "accepted",
+      "source": "build-log.md#L233-L235",
+      "recorded_at": "2026-12-27T12:30:45.316Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": []
+    },
+    {
+      "id": "TIME-V1",
+      "title": "Measure normal drafts against a 4.8 second budget",
+      "text": "Measure click to checked result in the browser. Target under 5 seconds on a running app without a retry. Budget 0.7 s for understanding, 0.5 s for search, 3.0 s for writing, 0.1 s for checks and 0.5 s for network and display. Measure retries including both attempts and startup or wake separately before setting targets. OUTAGES-V1 covers service failures.",
+      "status": "accepted",
+      "source": "build-log.md#L229-L231",
+      "recorded_at": "2026-12-27T12:30:45.510Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": [],
+      "supersedes": "BUDGET-V1"
+    },
+    {
+      "id": "COST-V1",
+      "title": "Plan for up to 600 drafts per month",
+      "text": "Expect fewer than 20 drafts per day. Use 20 per day for 30 days as an upper estimate without enforcing a cap. Target under USD 0.05 per draft for AI usage including retries. Add actual hosting, database and tracing charges separately per month. The 60 retries example is illustrative.",
+      "status": "accepted",
+      "source": "build-log.md#L237-L239",
+      "recorded_at": "2026-12-27T12:30:45.717Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": [],
+      "supersedes": "VOLUME-V1"
+    },
+    {
+      "id": "CHECK-TEST-V1",
+      "title": "Test both outcomes of a single correction",
+      "text": "In tests, use prewritten fictional Terra replies through the real five checks and correction path. Verify a valid correction with a private note and a failed correction with only the final failed attempt visible privately, read-only. Use no paid model calls, customer data or production test control. Keep the held-out evaluation separate.",
+      "status": "accepted",
+      "source": "build-log.md#L241-L243",
+      "recorded_at": "2026-12-27T12:30:45.912Z",
+      "paths": [
+        "SPEC.md"
+      ],
+      "tags": []
+    },
+    {
+      "id": "DRAFT-STORAGE-V1",
+      "title": "Trace each AI attempt and keep the draft Meera sees in Neon",
+      "text": "On one Langfuse trace, record each masked draft, all five check results, failure reasons, timings, tokens and estimated costs. Neon keeps only the AI draft shown to Meera. After a retry keep the second draft, privately with its reason if both failed. Keep final wording and feedback separate. Preserve aggregate time and cost in Neon even if tracing fails.",
+      "status": "accepted",
+      "source": "build-log.md#L245-L249",
+      "recorded_at": "2026-12-28T04:25:11.899Z",
+      "paths": [
+        "SPEC.md",
+        "docs/v1/questions.md"
+      ],
+      "tags": []
+    }
+  ],
+  "knowledge": [
+    {
+      "id": "BASELINE-V0",
+      "title": "V0 case mix",
+      "text": "V0 has 114 KB cases and 68 conversations with multiple requests out of 300. The held-out test remains separate. These counts are not V1 results.",
+      "source": "docs/v0/data-report.md#L16-L28",
+      "tags": [],
+      "recorded_at": "2026-12-27T09:01:18.193Z",
+      "paths": [
+        "SPEC.md"
+      ]
+    },
+    {
+      "id": "MOCK-V1",
+      "title": "Mockup boundaries",
+      "text": "The mockup demonstrates interactions with sample responses, costs and times. It cannot establish production security, latency, cost or accuracy.",
+      "source": "docs/v1/ui.md#L71-L75",
+      "tags": [],
+      "recorded_at": "2026-12-27T09:01:18.391Z",
+      "paths": [
+        "SPEC.md"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "SPEC-1",
+      "outcome": "Produce an approved, implementation-ready product specification",
+      "state": "done",
+      "risk": "medium",
+      "owner": null,
+      "scope": [
+        "SPEC.md"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "gates": [
+        {
+          "id": "independent-review",
+          "command": "",
+          "mandatory": true,
+          "status": "pass",
+          "evidence": {
+            "human": "Parteek Saini",
+            "reason": "Approved V1 specification updates following both live dry runs, including masking, performance measurements, contextual answers and out-of-scope handling.",
+            "source_hash": "bf9b5a1f41c220ef7ddd48ad8c96bebabcf4ff01c52d1156ed656b212b4c474b",
+            "observed_at": "2026-12-28T10:39:33.893Z"
+          },
+          "kind": "review"
+        }
+      ],
+      "next_action": "Interview the human, record durable context, and replace every placeholder in SPEC.md.",
+      "blocker": null,
+      "notes": [],
+      "failures": [],
+      "limitations": [],
+      "created_at": "2026-12-27T08:53:09.712Z",
+      "updated_at": "2026-12-28T10:39:33.893Z"
+    }
+  ],
+  "learning_proposals": [],
+  "cleanup_proposals": [],
+  "controls": [],
+  "attempts": [],
+  "authorizations": [],
+  "experiments": [],
+  "incidents": [],
+  "discovery": null,
+  "checkpoint": {
+    "at": "2026-12-27T12:31:03.469Z",
+    "revision": {
+      "commit": "6085390fd78f9f0e3941616e4a3534a17ed5978d",
+      "dirty": true,
+      "source_hash": "046e6deb2f8636c072696b9110e9e8e0b83ed225ff97be9c1e46c1f48bbbaba6"
+    },
+    "active_task": "SPEC-1",
+    "next_action": "Ask the human to review SPEC.md, then record explicit specification approval."
+  },
+  "legacy": null
+}
