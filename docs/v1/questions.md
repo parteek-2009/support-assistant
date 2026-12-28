@@ -2,7 +2,7 @@
 
 ## Outcome in one sentence
 
-When Meera pastes a `kb` question, she gets a cited draft in under 5 seconds, for under $0.05 per draft.
+For a normal `kb` question with the app already running and no retry, Meera sees a checked, cited draft in under 5 seconds. AI usage stays under $0.05 per draft, including any retry.
 
 ## The person and the message
 
@@ -40,7 +40,7 @@ Use help docs, the [fact sheet](../../kb/facts.md) and solved `kb` questions fro
 
 Keep dependent questions together. Make separate cards for independent questions. Decide whether each question is solved, even when the whole conversation has `solved: null`. If one independent `kb` question was solved and the other wasn’t, keep only the solved one.
 
-**Any one of these is enough to count an issue as solved.**
+**For historical cards, any one of these is enough to count an issue as solved.**
 
 - The customer explicitly confirms the fix worked.
 - Someone confirms the requested action was completed.
@@ -48,11 +48,11 @@ Keep dependent questions together. Make separate cards for independent questions
 
 ### When to mark an issue as solved
 
-Sending a reply doesn’t automatically mark the issue as solved. Wait for confirmation.
+Meera controls the solved status of a live conversation manually. The historical card rules above apply only when preparing the knowledge base.
 
-- **Customer confirmation.** Meera pastes the customer’s message confirming that the fix worked into the same conversation.
-- **Meera’s confirmation.** Meera presses **It is solved** to confirm the issue is resolved.
-- **Automatic resolution.** If neither confirmation arrives before the waiting period ends, the assistant marks an informational question as solved only if the answer was complete and there’s clear evidence of resolution.
+- **It is solved** marks the conversation solved. Meera can clear the status herself.
+- **Done** saves the reply. **Copy** copies the customer text. Neither changes the solved status.
+- Pasting a customer confirmation, waiting and drafting a follow-up all leave the status unchanged.
 
 ### Prices and rules
 
@@ -75,50 +75,50 @@ Give Meera an editable customer reply with clickable citations directly beside e
 
 ### Confidence
 
-Confidence tells Meera how sure the assistant is that the answer is correct and can solve the problem. Show **High**, **Medium** or **Low** in a small, separate box outside the draft. If any check still fails after the retry, show **Not sure** for both attempts. Explain why in the private note. A percentage would imply a calibrated probability we don’t have.
+Terra gives a simple **High**, **Medium** or **Low** confidence label with the draft. Show the label outside the reply and explain uncertainty privately. There is no separate confidence calculation, source vote or percentage.
 
-| What the assistant finds | What Meera sees |
-| --- | --- |
-| The confirmed fact sheet gives the exact answer and there are no matching past conversations. | **High** |
-| Highly relevant cards agree with each other and the confirmed facts. | **High** |
-| Five relevant conversations agree on a non-financial answer the fact sheet doesn’t cover. | **High**. Explain that the support comes from past conversations and show the citations used. |
-| Four cards agree with the confirmed fact and one contradicts it. | **Medium**. Point out the contradiction. |
-| Relevant sources disagree substantially. A 60/40 or 70/30 split between answers is a rough example of that disagreement. | **Low**. Explain the different answers. |
-| Two equally relevant answers directly contradict each other and neither can be verified. | **No customer draft**. Show both answers privately and explain why the assistant can’t choose one. |
+If the evidence doesn’t support a reliable answer, show **Not sure** and leave the issue for Meera. A failed retry also shows **Not sure**.
+
+### How Meera checks a claim
+
+1. Each inline citation opens its source with the supporting words highlighted.
+2. The automatic checks verify the source ID and exact wording. V1 does not automatically judge whether the passage proves the claim.
+3. Meera checks that the passage applies to this customer, including any conditions and exceptions.
+4. If Meera edits the draft, keep the original evidence visible for her to review. Do not rerun the checks on her changes.
 
 ### When a financial rule is unconfirmed
 
-Even if five past replies agree on a refund rule, **don’t draft an answer to that question until Meera confirms the rule**.
+If a financial rule is missing from the confirmed facts, show **Not sure** and explain privately what is missing. Leave that question for Meera to handle with Tara.
 
-1. Show Meera the five conversations privately and explain that the fact sheet doesn’t confirm the rule so does she wanted to draft a reply from it?
+Even if several past replies agree, V1 offers no way to confirm an exception or generate a billing answer from those replies.
 
-2. Once she confirms, write the draft with **High** confidence. Ask whether this is a one-time exception or a permanent addition to the knowledge base.
+For a mixed message, the assistant can still answer an independent, supported KB question.
 
 ## Checks before Meera sees it
 
-Check citations, whether the assistant actually retrieved the cited sources, unauthorised promises or guarantees, financial claims, abusive or harmful language and customer privacy. There’s no separate scope check. Each question already has a label.
+Run the [five checks](../../build-log.md#L146-L156) on each AI draft. Check citation IDs, exact source quotations, prohibited promises, dollar amounts and the presence of a citation unless the assistant is unsure. Meera checks whether the evidence supports the answer.
 
 1. If a check fails, send the draft and the failed checks back to the assistant for correction. **Retry once. Two attempts in total.**
 2. If the second attempt passes, show Meera which check failed and what the assistant corrected.
-3. If any check still fails after the retry, show both drafts to Meera in the private chat, including drafts without citations. Mark both **Checks failed** with confidence **Not sure**. Explain what failed on each attempt and why. Never send either draft automatically.
+3. If any check still fails, show only the final failed draft in private chat, even if it lacks a citation. Show **Checks failed**, confidence **Not sure** and the reason.
 
-Meera can edit either of the drafts shown in private chat. She can also approve one unchanged even if a check still fails. Every override requires a reason, even if Meera makes a small edit or gives a thumbs up. Record the failed check, Meera’s approval and her reason.
+The failed draft is read-only. It has no **Edit**, **Done**, **Copy** or override action. Meera handles the case manually. A new customer message can still be added to the conversation. Neon keeps this final failure and its reason privately, even without **Done**. It never becomes a customer reply in follow-up context. See [AI draft storage](#ai-draft-storage).
 
 ## Trust and feedback
 
 “It should not feel like a black box.” Meera should be able to check the draft in 10 seconds and click through to the exact information behind it.
 
-Save the original draft, Meera’s final text, her thumbs up or down and any feedback she provides. If she gives a reason, compare it with what changed. Keep small edits in the saved reply. In V1, an edit on its own doesn’t change how the assistant writes future replies. If her feedback is confusing, ask her to clarify. If it contradicts an instruction, show her the conflict and let her decide.
+The original draft is the AI reply Meera sees before editing, including a successful correction. Keep it in Neon. **Done** saves her final wording, rating, reason and comments separately from that draft. When Langfuse is available, use the same trace ID to link this feedback and her final reply to the [AI attempts](#ai-draft-storage). Mask personal data, including emails and phone numbers, before sending anything to Langfuse.
 
-| What Meera says | What happens |
+| What Meera does | What V1 does |
 | --- | --- |
-| Clear behavioural feedback that doesn’t conflict, such as “Keep your replies shorter.” | Apply it immediately across all future conversations. |
-| A new fact the knowledge base doesn’t contain. | Tell her it’s new. Ask whether it’s a one-time exception or should be added permanently to use it later on similar questions. Add it to the knowledge base only if she approves the permanent addition. |
-| Something that contradicts a confirmed fact. | Show both versions with citations. Ask what she wants to change like change her decision or If she wants to replace the fact, confirm twice, including asking if she checked with the owner. |
+| Writes “Keep your replies shorter.” | Save the comment with this draft. Future conversations keep their existing instructions. |
+| Suggests a new fact or a correction | Record it for later human review. Leave the cards and confirmed facts unchanged. |
+| Edits a reply and presses **Done** | Use her final wording for follow-ups in that conversation. Keep the feedback private and out of model prompts. |
 
-Kabir owns product facts and Tara owns billing facts. Meera has final authority. If she says she hasn’t checked with Tara and still asks to replace a billing fact, make the change. The assistant asks about owner approval and takes Meera’s word for it.
+Kabir owns product facts and Tara owns billing facts. Any knowledge base update is a separate human decision outside the V1 feedback flow.
 
-When Meera approves adding a new fact or changing an existing one, record her exact message, her approval and the time.
+Saving feedback makes no LLM call. V1 does not compare comments with edits, ask follow-up questions about comments, detect feedback conflicts or learn from ratings and edits.
 
 ## What V1 will not do
 
@@ -133,7 +133,7 @@ The [build log](../../build-log.md) gives the wider outcome. “More than 50 % o
 
 In V0, 114 of 300 conversations (38.0%) were `kb`. That’s the share of past conversations we chose to start with.
 
-For each draft, trace how long it took, what it cost, the source links, which checks failed and what happened on the retry. Retrieving, checking the output and trying again take time. Keep customer details out of traces.
+When Langfuse is available, record total and per-stage time and estimated AI cost, source links and the retry outcome. Record [each draft attempt](#ai-draft-storage) on that same trace. Keep customer details out of traces. If tracing fails, continue drafting and saving in Neon. Keep the totals in the existing message fields as described in [Service outages](#service-outages).
 
 **V1 targets on the 50 held-out cases**
 
@@ -152,22 +152,54 @@ Imagine the customer sees the draft directly, without Meera reviewing it. Could 
 
 ## UI
 
-- **Sidebar** — Start a **New Conversation** or return to a customer’s conversation. The customer’s name can be the conversation title. similarly chatgpt's or claude's side pannel so something like that.
-- **Customer draft** — Meera edits the reply in place. She must give a thumbs up or down before pressing **Done**. **Done** saves it as final in that conversation and reveals **Copy**. Copy puts only the customer-facing text on the clipboard. Meera’s clickable citations and their links stay out of the copied reply. To change a final reply, press **Edit**, make the change and press **Done** again.
+- **Sidebar** — Start a **New conversation** or find an earlier one by title or customer message.
+- **Customer draft** — Meera edits the draft in place before **Done**. A rating is required. **Done** saves a read-only final reply and reveals **Copy**. Only customer-facing text goes to the clipboard. Citations, links and private notes stay out.
 - **Citations inside the draft** — Place each clickable citation directly beside the sentence it supports. If two sources support the same sentence, show both citations there.
 - **Retrieved cards** — Show all 8 cards sent to Terra in a panel on the right. Mark a card **Cited** if the draft links to it and **Not cited** otherwise. These labels tell Meera which cards the draft cites. They don’t tell her which cards influenced Terra’s wording.
 - **Alongside the draft** — Show the label. Display **High**, **Medium** or **Low** in a small, separate confidence box outside the draft. If a check still fails after the retry, show **Checks failed** and set confidence to **Not sure**.
-- **Cost and time** — After every draft, show Meera the exact cost and the exact time it took to generate that draft.
-- **Private chat** — Show the reasons for confidence, unanswered questions, conflicts, failed checks and requests for confirmation. Meera can leave feedback with her rating. A **thumbs down** always requires a written explanation. With a **thumbs up**, she can leave the draft unchanged or make small edits without explaining them, unless she overrides a safety check.
+- **Cost and time** — Show Meera how long she waited from clicking **Draft** to seeing the checked result and the estimated AI cost, including any retry.
+- **Private chat** — Show confidence explanations, unanswered questions, conflicting evidence and failed checks. A **thumbs down** needs a fresh written reason. A comment with **thumbs up** is optional.
 
 ## Open questions
 
 1. **Evaluation.** Who judges whether the draft would solve the customer’s problem? The choice between human review and an LLM is open. Under the current [repository rules](../../AGENTS.md), only the human can open the answer key.
-2. **Waiting period.** How long should the assistant wait after Meera sends a reply before checking whether it can mark the issue as solved automatically?
-3. **Citation accuracy.** How will the assistant verify that a cited source actually supports the exact claim it makes, including all relevant conditions and exceptions, even when the citation is valid and confidence is High?
-4. **Ingest.** How do we bring the help docs, confirmed facts and eligible conversations into the knowledge base?
-5. **Storage and search.** Where do we store the knowledge base and run keyword and semantic searches?
-6. **Personal data.** How do we handle personal data in conversations, cards, feedback and traces?
-7. **Guardrails.** What guardrails do we need in V1, and how will we enforce each one?
-8. **Cleaning.** When we clean a conversation, what exactly do we remove and what do we keep in the original words?
-9. **Card format.** What does one complete card look like, and which fields does it contain?
+2. **Ingest.** How do we bring the help docs, confirmed facts and eligible conversations into the knowledge base?
+3. **Storage and search.** Where do we store the knowledge base and run keyword and semantic searches?
+4. **Personal data.** How do we handle personal data in conversations, cards, feedback and traces?
+5. **Guardrails.** What guardrails do we need in V1, and how will we enforce each one?
+6. **Cleaning.** When we clean a conversation, what exactly do we remove and what do we keep in the original words?
+7. **Card format.** What does one complete card look like, and which fields does it contain?
+
+## V1 operating decisions
+
+### Time budget
+
+Aim for **4.8 seconds** on a normal draft. Allow 0.7 seconds for Luna to understand, 0.5 for search, 3.0 for Terra to write, 0.1 for the five checks and 0.5 for the network and display. These are flexible estimates. Always finish the checks.
+
+Measure the full wait in Meera’s browser on every run. Compare normal drafts with the under-5-second target. Measure drafts with a correction and first drafts after server startup or wake-up separately. Include both attempts when there is a retry. Set targets for those cases after testing. [Time decision](../../build-log.md#L231)
+
+### Service outages
+
+Keep unsaved work in the open tab’s memory only. Warn Meera that refreshing or closing the page can lose it. Let her retry the failed step manually. A failed service call is separate from Terra’s one correction after a failed check. The [screen rules](ui.md#service-outages) cover Luna, Terra, Neon, FastEmbed, Langfuse and Railway.
+
+If Langfuse is unavailable, still show the totals and save them in Neon’s existing `messages.duration_ms` and `messages.cost_usd` fields with the normal conversation save. The detailed trace and feedback link may be missing. Flag the gap and skip resending missed traces. No extra backup store is needed. [Outage decision](../../build-log.md#L235)
+
+### Monthly usage and cost
+
+Expect fewer than 20 drafts a day. Use **20 × 30 = 600 drafts** as the upper monthly planning estimate. There is no usage cap. Count both attempts toward the **under $0.05** AI budget per draft. Add actual hosting, database and tracing charges separately to the [monthly estimate](../../SPEC.md#cost-at-the-planning-volume). [Cost decision](../../build-log.md#L239)
+
+### Testing safety failures
+
+Use prewritten replies in tests to exercise the real checks and one correction without paid model calls or customer data. Try a bad draft followed by a valid correction, then a bad draft followed by another failure. Verify the [private failure state](ui.md#review-and-feedback-on-the-same-screen) and check both storage destinations against the table below. Keep this test out of the live interface and separate from the held-out evaluation. [Testing decision](../../build-log.md#L243)
+
+### AI draft storage
+
+Keep the attempts in order on one Langfuse trace. For each attempt, record the masked draft text, the result of each of the five checks, any failure reasons, elapsed time, input and output tokens, and estimated AI cost. Keep Meera's final wording separate so her edits never replace the AI text.
+
+| Outcome | AI draft kept in Neon | Masked AI drafts on the Langfuse trace when available |
+| --- | --- | --- |
+| First attempt passes | First draft | First draft |
+| First attempt fails, correction passes | Corrected draft only | Failed draft and corrected draft |
+| Both attempts fail | Second draft and its reason, private and read-only | Both failed drafts, each with its own reasons |
+
+Neon still records total generation time and estimated AI cost across all attempts. If Langfuse is unavailable, keep the same Neon behaviour and flag the gap. [Storage decision](../../build-log.md#L245-L249)

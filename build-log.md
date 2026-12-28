@@ -74,17 +74,17 @@ This matters to me because ultimately, the cards we give to the LLM are the ones
 
 If I use an LLM to evaluate the answers and it is too strict, it might mark a perfectly fine answer as wrong. If I evaluate everything myself, it will take a lot of time. I haven't decided which way to go yet.
 
-**3. Waiting period**
+**3. Waiting period (closed for V1)**
 
-We cannot mark an issue as solved immediately after giving an answer. Meera might forget to confirm that the issue was solved, even if the customer confirmed it to her. Human mistakes happen. Also, if the customer comes back with a follow-up question, we might find out that the issue is still unresolved. I need to figure out how long the assistant should wait before deciding on its own.
+We cannot mark an issue as solved immediately after giving an answer. I considered waiting for confirmation and checking later. I chose manual resolution for V1. See [the scope decision](#v1--simplifying-the-scope).
 
 **4. Learning from small edits**
 
 I know there are ways for the assistant to learn from small edits, but I haven't decided which one to use. This matters to me because in later versions, when the assistant starts replying directly to customers, there might be no Meera sitting there to tweak every answer. The assistant should learn from her edits while she is still doing them.
 
-**5. Citation accuracy**
+**5. Citation accuracy (manual review in V1)**
 
-This question was also on my mind. Even if the assistant gives a citation, how do we know that the citation actually supports the exact claim it is making? It might give a valid citation that contains completely different information. This could be a rare case, but it can still happen. There should be a mechanism to verify that the cited source actually contains and supports the information the assistant is giving to the customer.
+An exact quote can still miss a condition or exception. I kept the source and exact-quote checks. Meera checks the highlighted evidence herself. See [the scope decision](#v1--simplifying-the-scope).
 
 Other open questions are in [docs/v1/questions.md](docs/v1/questions.md#open-questions).
 
@@ -93,7 +93,7 @@ Other open questions are in [docs/v1/questions.md](docs/v1/questions.md#open-que
 - **Historical pricing.** I’m keeping old prices out of the knowledge base because the assistant could confuse them with current prices. Meera can answer questions about old prices herself.
 - **Unclear questions.** I want the assistant to write a question Meera can send to the customer and explain privately what’s missing and why it can’t answer yet.
 - **Citations.** The links are for Meera to check the answer. When she presses Copy, only the customer-facing text goes to the clipboard.
-- **Small edits.** I’m leaving automatic learning from small tweaks out of V1 because it’s a big task on its own. We’ll still save the original and final drafts, the rating and any feedback. Clear instructions from Meera still apply to future replies.
+- **Small edits.** I’m leaving automatic learning from small tweaks out of V1 because it’s a big task on its own. We’ll still save the original and final drafts, the rating and any feedback. My [later decision on feedback storage](#v1--feedback-storage) supersedes the original plan to apply written instructions to future replies.
 
 ## V1 · knowledge store
 
@@ -176,7 +176,7 @@ I included follow-up promises because Meera can personally email customers, but 
 
 **What can slip through:** In B40, the assistant trusted the Connected sender status even though it was outdated. None of the five checks directly catches this contextual mistake.
 
-**Failure handling:** If any check fails, tell Terra what failed and retry once. If it fails again, show both drafts privately to Meera, including drafts without citations. Mark them “Checks failed” with confidence “Not sure.” Meera can edit or override them with a recorded reason. Never hide a failed draft or automatically send it.
+**Failure handling:** If any check fails, tell Terra what failed and retry once. If the retry fails, show only the final failed draft privately with its reason, “Checks failed” and “Not sure.” Keep it read-only. Meera handles the case herself. Never send a reply automatically. See [the scope decision](#v1--simplifying-the-scope).
 
 **I rejected** adding an LLM judge to the production pipeline for V1. We will use it during evaluation instead.
 
@@ -213,3 +213,43 @@ I chose free shadcn/ui components with React and Vite for the clickable mockup. 
 **I rejected:** Vercel because of potential cold starts and model reloading, Render because of its slow wake-up time, and FastAPI Cloud because of its limited free computing hours.
 
 **Still unsure:** Whether Railway's free 0.5 GB RAM will be sufficient. I will measure memory consumption and response times after the first deployment.
+
+## V1 · Feedback storage
+
+**Decision.** For V1, I will store Meera's feedback, ratings and edited replies and attach them to the corresponding trace.
+
+**Why.** Automatically processing feedback adds complexity, additional LLM calls and the risk of learning incorrect information. I want to collect feedback first and use actual evidence to decide how the assistant should learn from it later.
+
+## V1 · Simplifying the scope
+
+**Decision.** I removed automatic issue resolution, customer confirmation detection, safety overrides, unconfirmed financial rule approvals, automatic reopening, post-edit checks and editing finalised replies. I also simplified confidence assessment and failed-draft handling.
+
+**Why.** These features introduce additional logic, edge cases and testing requirements before I have proved that the core assistant works. My priority is to build a trustworthy assistant that generates accurate, cited drafts quickly and cheaply. I can reconsider additional features once I have actual usage data.
+
+## V1 · Time budget
+
+I decided to target 4.8 seconds for normal drafts, keeping the overall target under 5 seconds. Retries and server startup can take additional time. I will measure the actual waiting time and revisit these estimates after testing.
+
+## V1 · Service outages
+
+I decided to preserve unsaved work temporarily in browser memory and allow manual retries. If Langfuse fails, drafting will continue, and total generation time and cost will still be saved in Neon using the existing columns.
+
+## V1 · Monthly usage and cost
+
+I expect fewer than 20 drafts per day but will use 20 as my upper planning estimate. My $0.05 per-draft budget includes AI usage and retries. Hosting, database and tracing expenses will be tracked separately.
+
+## V1 · Testing safety failures
+
+I decided to use prewritten incorrect drafts to test safety checks and retry behaviour. This allows me to verify failure handling without depending on an AI model to make a mistake or spending money on additional model calls.
+
+## V1 · AI draft storage and failure tracking
+
+I decided to store every AI draft attempt in Langfuse, including failed attempts, alongside its safety check results, failure reasons, timings, tokens and costs. This allows me to investigate failures and evaluate whether retries improve the answer.
+
+Neon will store only the AI draft Meera sees, alongside her final edited reply and feedback where applicable. If both attempts fail, Neon will preserve the final failed draft and its reason privately.
+
+## V1 · Step 39 · What the dry run revealed
+
+My biggest surprise was that a draft could pass all five safety checks and still leave part of the customer’s question unanswered. Vesper correctly said that Starter includes two seats, but it left the customer to work out why they couldn’t invite a third person.
+
+I added a [general rule to FR-8](SPEC.md#L53). When a confirmed product rule applies to a supported KB question, Vesper should explain what it means for that customer without assuming facts they haven’t shared. In this case, the customer never named their plan, so the draft should have said, “If you’re on Starter, inviting a third person would exceed the two-seat limit.”
