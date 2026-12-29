@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="metal" x1="8" y1="9" x2="41" y2="38" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/><stop offset=".35" stop-color="#858589"/><stop offset=".72" stop-color="#fdfdfd"/><stop offset="1" stop-color="#aaa"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#metal)" d="M21.7 3.5a20.63 20.63 0 0 0 0 41V37a13.21 13.21 0 0 1 0-26zM26.3 44.5a20.63 20.63 0 0 0 0-41V11a13.21 13.21 0 0 1 0 26z"/>
+</svg>
