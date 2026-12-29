@@ -27,7 +27,8 @@ app.mount("/assets", StaticFiles(directory=DIST / "assets", check_dir=False))
 @app.middleware("http")
 async def protect(request: Request, call_next):
     path = request.url.path
-    if path in ("/login", "/mark.svg") or path.startswith("/assets/") or signed_in(request):
+    logout = request.method == "POST" and path == "/logout"
+    if logout or path in ("/login", "/mark.svg") or path.startswith("/assets/") or signed_in(request):
         response = await call_next(request)
     else:
         response = RedirectResponse("/login", status_code=303)

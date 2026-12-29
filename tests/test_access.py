@@ -50,6 +50,16 @@ class Access(WebTest):
         self.client.cookies.update(previous)
         self.assertEqual(self.client.get("/sources/example").status_code, 303)
 
+    def test_logout_after_session_expiry(self):
+        response = self.client.post("/login", json={"passcode": self.code})
+        self.assertEqual(response.status_code, 204)
+        self.assertTrue(self.client.cookies)
+        with patch("server.auth.monotonic", return_value=monotonic() + 8 * 3600):
+            self.assertEqual(self.client.get("/").status_code, 303)
+            self.assertEqual(self.client.post("/logout").status_code, 204)
+            self.assertFalse(self.client.cookies)
+            self.assertEqual(self.client.get("/sources/example").status_code, 303)
+
     def test_invalid_payload_never_echoes_input(self):
         response = self.client.post("/login", json={"passcode": [self.code]})
         self.assertEqual(response.status_code, 422)
