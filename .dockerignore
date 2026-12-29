@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!railway.toml
+!server/
+!server/*.py
+!server/requirements.txt
+!web/
+!web/package*.json
+!web/tsconfig.json
+!web/vite.config.ts
+!web/index.html
+!web/public/mark.svg
+!web/src/**/*.ts
+!web/src/**/*.tsx
+!web/src/**/*.css
