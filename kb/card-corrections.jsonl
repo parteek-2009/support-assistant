@@ -1,0 +1,64 @@
+{"source":"exports/email/support.mbox#<9791c2c598a3113f14ea@mail.verdantpath.example>","id":"C-0076","decision":"exclude"}
+{"source":"exports/slack/help/2026-07-15.json#ts=1784103909.113013","id":"C-0082","decision":"exclude"}
+{"source":"environment/docs/faq.md#How many people can use a Starter workspace?","id":"doc-faq-4","decision":"exclude"}
+{"source":"environment/docs/getting-started.md#Getting started with Larkline","id":"doc-getting-started-1","decision":"exclude"}
+{"source":"exports/slack/help/2026-06-03.json#ts=1780485641.993927","id":"C-0008","decision":"edit","remove":["If the Billing page is not visible to you, you are probably not Owner/Admin, tell me and I'll check."]}
+{"source":"exports/slack/help/2026-06-10.json#ts=1781082657.948614","id":"C-0021","decision":"edit","remove":["if the number doesn't add up to 188 after that, send me the file name and i'll look."]}
+{"source":"exports/slack/feature-requests/2026-06-25.json#ts=1782399611.248605","id":"C-0043","decision":"edit","remove":["i'll add it to the requests list."]}
+{"source":"exports/email/support.mbox#<00b364e8487a057170e8@mail.slateadvisory.example>","id":"C-0058","decision":"edit","remove":[", nothing is lost"]}
+{"source":"exports/email/support.mbox#<00b364e8487a057170e8@mail.slateadvisory.example>","id":"C-0058.2","decision":"edit","remove":["That one I switch on my side, so once you are on Growth tell me and I'll move you to annual."]}
+{"source":"exports/slack/feature-requests/2026-07-31.json#ts=1785486003.424303","id":"C-0111","decision":"edit","remove":["I'll add your request to the list."]}
+{"source":"exports/slack/help/2026-09-09.json#ts=1788954028.952885","id":"C-0160","decision":"edit","remove":["if the page says no conversations with filters cleared and a reply is older than 10-15 min, tell us which mailbox and we'll check the sync."]}
+{"source":"exports/email/support.mbox#<81d4468e9992b2ce61d3@mail.larchpath.example>","id":"C-0222.2","decision":"edit","remove":["I switch that on my side. Upgrade first, then tell me and I'll move you to annual."]}
+{"source":"exports/email/support.mbox#<fff6284f93f2418d5d19@mail.gabledigital.example>","id":"C-0223","decision":"edit","remove":["Once you're on Growth, tell me and I'll switch you to annual."]}
+{"source":"exports/email/support.mbox#<b06efcd2c1294f8590e5@mail.harrowanalytics.example>","id":"C-0254","decision":"edit","remove":["you won't lose any leads.",", which is what happened with your new laptop"]}
+{"source":"environment/docs/account-and-data.md#Account, data and security","id":"doc-account-and-data-1","decision":"keep"}
+{"source":"environment/docs/getting-started.md#Getting help","id":"doc-getting-started-3","decision":"keep"}
+{"source":"exports/slack/help/2026-06-01.json#ts=1780306521.309988","id":"C-0002","decision":"keep"}
+{"source":"exports/calls/call-0001.json","id":"C-0003","decision":"keep"}
+{"source":"exports/slack/help/2026-06-04.json#ts=1780569648.328155","id":"C-0009","decision":"keep"}
+{"source":"exports/email/support.mbox#<2f6f7afb23ca2fb548c8@mail.cinderbridge.example>","id":"C-0026","decision":"edit","remove":["This is probably your main problem."]}
+{"source":"exports/slack/help/2026-06-22.json#ts=1782118808.117586","id":"C-0033","decision":"keep"}
+{"source":"exports/slack/help/2026-06-23.json#ts=1782208253.286195","id":"C-0036","decision":"keep"}
+{"source":"exports/calls/call-0004.json","id":"C-0049","decision":"edit","remove":[", so you're full"]}
+{"source":"exports/calls/call-0004.json","id":"C-0049.2","decision":"keep"}
+{"source":"exports/calls/call-0006.json","id":"C-0059","decision":"edit","remove":["after deletion we can't give it back"]}
+{"source":"exports/slack/help/2026-07-04.json#ts=1783157743.165888","id":"C-0060","decision":"edit","remove":["should recover as the mailbox warms."]}
+{"source":"exports/calls/call-0010.json","id":"C-0074","decision":"keep"}
+{"source":"exports/slack/help/2026-07-14.json#ts=1784034634.030136","id":"C-0079","decision":"edit","remove":[", if a campaign or sender filter is set it will show 0"]}
+{"source":"exports/calls/call-0011.json","id":"C-0083","decision":"keep"}
+{"source":"exports/email/support.mbox#<6fa33dd15eee2fc7c900@mail.tideco.example>","id":"C-0092","decision":"edit","remove":["June should be there."]}
+{"source":"exports/calls/call-0014.json","id":"C-0110","decision":"keep"}
+{"source":"exports/calls/call-0015.json","id":"C-0113","decision":"edit","remove":["That's why it said wrong."]}
+{"source":"exports/email/support.mbox#<b327e58042f4868ea8ce@mail.mailbox.example>","id":"C-0116","decision":"exclude"}
+{"source":"exports/slack/help/2026-08-07.json#ts=1786092053.702853","id":"C-0122","decision":"exclude"}
+{"source":"exports/slack/help/2026-08-21.json#ts=1787300419.564474","id":"C-0137","decision":"keep"}
+{"source":"exports/slack/help/2026-08-24.json#ts=1787559353.802713","id":"C-0139","decision":"edit","remove":[", so make them Admin in Settings > Team, or just forward the invoice from your side"]}
+{"source":"exports/email/support.mbox#<043a62fe5d072234731f@mail.tandemgate.example>","id":"C-0146","decision":"keep"}
+{"source":"exports/calls/call-0020.json","id":"C-0154","decision":"keep"}
+{"source":"exports/email/support.mbox#<daabf1970e6529163e1a@mail.quillstack.example>","id":"C-0182","decision":"keep"}
+{"source":"exports/slack/help/2026-09-29.json#ts=1790671203.047807","id":"C-0184","decision":"keep"}
+{"source":"exports/slack/help/2026-10-06.json#ts=1791275159.725717","id":"C-0197","decision":"keep"}
+{"source":"exports/calls/call-0034.json","id":"C-0212","decision":"exclude"}
+{"source":"exports/calls/call-0035.json","id":"C-0218","decision":"keep"}
+{"source":"exports/calls/call-0035.json","id":"C-0218.2","decision":"keep"}
+{"source":"exports/email/support.mbox#<81d4468e9992b2ce61d3@mail.larchpath.example>","id":"C-0222","decision":"keep"}
+{"source":"exports/calls/call-0036.json","id":"C-0226","decision":"keep"}
+{"source":"exports/calls/call-0037.json","id":"C-0228","decision":"keep"}
+{"source":"exports/calls/call-0043.json","id":"C-0251","decision":"keep"}
+{"source":"exports/calls/call-0043.json","id":"C-0251.2","decision":"keep"}
+{"source":"exports/slack/help/2026-11-18.json#ts=1794990644.189289","id":"C-0277","decision":"keep"}
+{"source":"exports/slack/help/2026-11-20.json#ts=1795172401.887402","id":"C-0284","decision":"edit","remove":[", for 25k leads that's three files"]}
+{"source":"exports/email/support.mbox#<758c010539ae659e01cd@mail.gabledigital.example>","id":"C-0294","decision":"keep"}
+{"source":"exports/slack/help/2026-06-19.json#ts=1781857511.913050","id":"C-0029","decision":"keep"}
+{"source":"exports/slack/help/2026-07-13.json#ts=1783938016.109784","id":"C-0075","decision":"keep"}
+{"source":"exports/email/support.mbox#<ed8d0e43b5539cffdd74@mail.mailbox.example>","id":"C-0085","decision":"keep"}
+{"source":"exports/slack/help/2026-08-02.json#ts=1785675607.010549","id":"C-0114","decision":"keep"}
+{"source":"exports/email/support.mbox#<2c7dc03150d2ed038b10@mail.marigoldleaf.example>","id":"C-0117.2","decision":"keep"}
+{"source":"exports/slack/help/2026-08-20.json#ts=1787214619.067219","id":"C-0135","decision":"keep"}
+{"source":"exports/slack/general/2026-08-26.json#ts=1787751620.926357","id":"C-0141","decision":"keep"}
+{"source":"exports/calls/call-0022.json","id":"C-0163","decision":"keep"}
+{"source":"exports/calls/call-0026.json","id":"C-0173","decision":"keep"}
+{"source":"exports/slack/feature-requests/2026-09-30.json#ts=1790764807.287915","id":"C-0186.2","decision":"keep"}
+{"source":"exports/calls/call-0041.json","id":"C-0246","decision":"keep"}
+{"source":"exports/calls/call-0045.json","id":"C-0253.2","decision":"keep"}
