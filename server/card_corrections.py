@@ -1,8 +1,8 @@
-"""Offline operator tools for the reviewed V1-03A corrections.
+"""Offline operator tools for the reviewed V1-03A and V1-03D corrections.
 
-Preview with python -m tests.check_card_corrections --dry-run. Save the original
-rows with backup_originals() from a read-only inventory first. Only a separately
-authorized call to apply_corrections() on a fresh connection can change Neon.
+Use python -m tests.check_card_corrections --dry-run for V1-03D. Save the ten
+rows with backup_promises() from a read-only inventory. Only the authorized
+operator calls apply_promise_flags() on a fresh connection after recovery tests.
 """
 
 import hashlib
@@ -16,8 +16,11 @@ from server.isolation import _show, audit_cards
 
 KB = Path(__file__).resolve().parents[1] / "kb"
 BACKUP = Path.home() / "Documents/Vesper-PR-backups/V1-03A/original-rows.json"
+PROMISE_BACKUP = BACKUP.parent.parent / "V1-03D" / "promise-rows.json"
 # Read-only preview of the 181 Neon rows, including search fields and vectors.
 ORIGINAL = "827c4a92452fe135ed5340d93768218b41c6acb6467ec9fef0bf899511d71a81"
+# Read-only V1-03A inventory after verification of all 174 rows, vectors and search terms.
+V1_03A = "fa2695c0f745539ddbe9a1336b9cd4185eab241df8b0c4923caae9d518cb6711"
 
 
 def identity(card):
@@ -127,6 +130,34 @@ def changes(rows, proposed):
     return edits, exclusions
 
 
+def promise_changes(rows):
+    """Select only flagged conversation edits reproduced from the pinned V1-03A cuts."""
+    before, after = reviewed_cards()
+    edits, _ = changes(before, after)
+    approved = {identity(c) for c in edits if c["kind"] == "conversation" and c["promise"]}
+    targets = [r for r in rows if identity(r) in approved]
+    _show("Reviewed promise cuts matched", [(r["id"], r["id"], r["source"]) for r in targets])
+    if len(targets) != 10:
+        raise ValueError("Expected ten reviewed promise cuts")
+    complete = all(r["promise"] is False for r in targets)
+    if complete:
+        after = [dict(c, promise=False) if identity(c) in approved else c for c in after]
+    verify_inventory(rows, after)
+    return [] if complete else targets
+
+
+def preview_promises(rows):
+    if not any(r["kind"] == "conversation" and r["promise"] for r in rows):
+        verify_promise_result(rows)
+        check_sources(rows)
+        return []
+    if fingerprint(rows) != V1_03A:
+        raise ValueError("Inventory fingerprint differs from V1-03A")
+    targets = promise_changes(rows)
+    check_sources(rows)
+    return targets
+
+
 def fingerprint(rows):
     data = json.dumps(sorted(rows, key=identity), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode()).hexdigest()
@@ -142,12 +173,12 @@ def embed_edits(edits, model):
     return vectors
 
 
-def verify_restoration(rows, backup, expected=ORIGINAL):
+def verify_restoration(rows, backup, expected=None):
     restored = {identity(c): c for c in rows}
     _show("Backed-up edits matched", [(c["id"], c["id"], c["source"]) for c in backup
                                       if identity(c) in restored])
     restored.update((identity(c), c) for c in backup)
-    if fingerprint(restored.values()) != expected:
+    if fingerprint(restored.values()) != (ORIGINAL if expected is None else expected):
         raise ValueError("Cannot restore the original inventory and vectors")
 
 
@@ -240,16 +271,79 @@ def apply_corrections(db):
     return True
 
 
+def read_backup(path):
+    if not path.is_file() or path.is_symlink() or path.resolve().is_relative_to(KB.parent):
+        raise ValueError("Missing or unsafe original row backup")
+    return json.loads(path.read_text("utf-8"))
+
+
+def backup_promises(rows):
+    targets = preview_promises(rows)
+    if not targets:
+        raise ValueError("Cannot back up already corrected flags as originals")
+    PROMISE_BACKUP.parent.mkdir(parents=True, exist_ok=True)
+    save_backup(PROMISE_BACKUP, targets)
+    keys = {identity(r) for r in targets}
+    proposed = [dict(r, promise=False) if identity(r) in keys else r for r in rows]
+    verify_promise_result(proposed)
+
+
+def verify_promise_result(rows):
+    """Prove the ten flag changes in both directions, including the saved vectors."""
+    if promise_changes(rows):
+        raise ValueError("Conversation promise flags still pending")
+    saved = read_backup(PROMISE_BACKUP)
+    if len(saved) != 10:
+        raise ValueError("Expected a ten-row promise backup")
+    verify_restoration(rows, saved, V1_03A)
+    # Restoring whole rows alone could hide a changed vector on an affected card.
+    keys = {identity(r) for r in saved}
+    original = [dict(r, promise=True) if identity(r) in keys else r for r in rows]
+    if fingerprint(original) != V1_03A:
+        raise ValueError("Unexpected changes outside the ten promise flags")
+    return original
+
+
+def apply_promise_flags(db):
+    """Operator only. Refuse any starting state except the two verified inventories."""
+    with db.transaction():
+        db.execute("LOCK TABLE public.cards IN SHARE ROW EXCLUSIVE MODE NOWAIT")
+        rows = inventory(db)
+        targets = preview_promises(rows)
+        if not targets:
+            return False
+        verify_inventory(read_backup(PROMISE_BACKUP), targets)
+        verify_original_recovery(rows, *reviewed_cards())
+        pairs = ", ".join(["(%s, %s)"] * len(targets))
+        params = [value for row in targets for value in identity(row)]
+        changed = db.execute(f"""
+            UPDATE public.cards SET promise = FALSE
+            WHERE kind = 'conversation' AND promise IS TRUE
+              AND (source, id) IN ({pairs})
+            RETURNING source, id
+        """, params).fetchall()
+        if len(changed) != len(targets) or set(changed) != {identity(r) for r in targets}:
+            raise ValueError("Unexpected promise updates")
+        _show("Updated promise matches", [(uid, uid, src) for src, uid in changed])
+        verify_promise_result(inventory(db))
+    return True
+
+
 def verified_backup(before, edits, removed, backup=None):
     if backup is None:
-        if not BACKUP.is_file() or BACKUP.is_symlink() or BACKUP.resolve().is_relative_to(KB.parent):
-            raise ValueError("Missing or unsafe original row backup")
-        backup = json.loads(BACKUP.read_text("utf-8"))
+        backup = read_backup(BACKUP)
     if len(backup) != 26:
         raise ValueError("Expected a 26-row backup")
     affected = {identity(c) for c in edits + removed}
     verify_inventory(backup, [c for c in before if identity(c) in affected])
     return backup
+
+
+def verify_original_recovery(rows, before, after, backup=None):
+    edits, removed = changes(before, after)
+    saved = verified_backup(before, edits, removed, backup)
+    verify_restoration(rows, saved)
+    return edits
 
 
 def verify_corrected(rows, backup=None):
@@ -260,7 +354,5 @@ def verify_corrected(rows, backup=None):
     before, after = reviewed_cards()
     verify_inventory(rows, after)
     check_sources(after)
-    edits, removed = changes(before, after)
-    saved = verified_backup(before, edits, removed, backup)
-    verify_restoration(rows, saved)
+    edits = verify_original_recovery(rows, before, after, backup)
     verify_vectors(rows, embed_edits(edits, load_model()))
