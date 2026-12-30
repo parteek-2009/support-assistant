@@ -1,48 +1,83 @@
 """Read-only checks on existing Vesper evidence."""
 
-
 import re
+from datetime import date
+
+QUOTE = re.compile(r"^[^\S\n]*(?:>|On .+(?:\n[^\n]*){0,2}\s+wrote:|From:|-+ ?(?:Original Message|Forwarded))",
+                   re.I | re.M)
+UNRESOLVED = re.compile(r"\b(?:unresolved|still (?:not working|broken|fails?|waiting(?! for step))|didn['’]t work|"
+                        r"not (?:fixed|resolved)|awaiting (?:reply|response))\b", re.I)
+PHONE = re.compile(r"(?<!\w)(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?"
+                   r"(?:\d[ .-]?){6,14}\d(?: *(?:x|ext\.?) *\d+)?(?!\w)", re.I)
+
+
+def _mask_phone(match):
+    value = match[0]
+    if re.fullmatch(r"\d{3}-\d\.\d\.\d{1,3}", value):
+        return value
+    if re.fullmatch(r"\d{4}-\d\d-\d\d", value):
+        try:
+            date.fromisoformat(value)
+            return value
+        except ValueError:
+            pass
+    return "[phone]"
+
+
+def _masked(text):
+    return PHONE.sub(_mask_phone, re.sub(r"[\w.+-]+@[\w.-]+\.\w+", "[email]", text))
 
 
 def confirmed_rows(lines):
-    return [line for line in lines if line.startswith("|") and
-            len(parts := line.split("|")) == 8 and parts[3].strip() == "confirmed"]
+    """Read fact data rows once, preserving the original lines exactly."""
+    seen = set()
+    confirmed = []
+    for line in lines:
+        cells = line.split("|")
+        if len(cells) != 8 or cells[0] or cells[-1].strip():
+            raise ValueError("Invalid fact row")
+        key, status = cells[1].strip(), cells[3].strip()
+        if not key or key in seen or status not in ("confirmed", "unconfirmed"):
+            raise ValueError("Missing or duplicate fact key or unknown status")
+        seen.add(key)
+        if status == "confirmed":
+            confirmed.append(line)
+    return confirmed
 
 
 def facts(lines):
-    lines = list(lines)
     table = [line for line in lines if line.startswith("|")]
-    if len(table) != 92 or len({s.split("|")[1].strip() for s in table}) != 92:
-        raise ValueError("Expected a header, separator and 90 distinct fact keys")
-    rows = confirmed_rows(lines)
-    excluded = [s for s in lines if s.startswith("|") and len(p := s.split("|")) == 8
-                and p[3].strip() == "unconfirmed"]
-    if (len(rows), len(excluded)) != (82, 8):
+    if (len(table) != 92 or
+            table[0].replace(" ", "") != "|key|value|status|source|owner|note|" or
+            table[1].replace(" ", "") != "|---|---|---|---|---|---|"):
+        raise ValueError("Expected a fact sheet header and 90 data rows")
+    confirmed = confirmed_rows(table[2:])
+    if len(confirmed) != 82:
         raise ValueError("Expected 82 confirmed and 8 unconfirmed facts")
-    return rows
+    return confirmed
 
 
 def flags(text):
     """Review signals only. Neither a clean scan nor a thread label proves resolution."""
-    if re.search(r"\S+@\S+|(?<!\w)(?:\+?\d[ ().-]*){6,14}\d(?!\w)",
-                 re.sub(r"\b(?:\d{4}-\d\d-\d\d|\d{3}-\d\.\d\.\d{1,3})\b", "", text)):
+    if _masked(text) != text or re.search(r"\S+@\S+", text):
         yield "contact"
     if re.search(r"(?:\$\s*99\b|99\s*(?:USD|dollars)\b|USD\s*99\b)", text, re.I | re.M):
         yield "historical price"
+    expanded = re.sub(r"['’]ll\b", " will", text, flags=re.I)
     if re.search(r"\b(?:(?<!not )guaranteed|(?:we|i) (?:promise|guarantee)|"
-                 r"(?:fixed|back up|resolved) by|(?:will be (?:refunded|fixed)|refund back) within|"
-                 r"(?:we|i)(?: will|['’]ll) (?:refund|email|check|look|switch|move|add|get back)|"
+                 r"(?:fixed|back up|resolved) by|(?:will be (?:refunded|fixed)|refund back) (?:within|in)|"
+                 r"(?:we|i) will (?:refund|issue a refund|email|check|look|switch|move|add|get back)|"
                  r"you (?:will receive a refund|won['’]t lose|will not lose)|"
-                 r"will definitely|nothing is lost)\b", text, re.I | re.M):
+                 r"will definitely|nothing is lost)\b", expanded, re.I):
         yield "promise"
     if re.search(r"^\s*(?:hello|hi|hey|dear|welcome|good (?:morning|afternoon|evening))\b", text, re.I | re.M):
         yield "greeting"
-    if re.search(r"^\s*(?:>|On .+ wrote:|From:|-+ ?(?:Original Message|Forwarded))|^(.{12,})\n\1$", text, re.I | re.M):
+    if QUOTE.search(text) or re.search(r"^(.{12,})\n\s*\1$", text, re.I | re.M):
         yield "quoted duplicate"
-    if re.search(r"\b(?:internal(?: only| note| comment)|private note|staff only|do not share|not for customer)\b", text, re.I | re.M):
+    if re.search(r"\b(?:internal(?: only| note| comment)|private note|staff only|"
+                 r"do not share|not for customer)\b", text, re.I):
         yield "internal note"
-    if re.search(r"\b(?:unresolved|still (?:not working|broken|fails?|waiting(?! for step))|didn['’]t work|"
-                 r"not (?:fixed|resolved)|awaiting (?:reply|response))\b", text, re.I | re.M):
+    if UNRESOLVED.search(text):
         yield "unresolved signal"
     if re.search(r"Starter includes (?:3|three) seats", text, re.I | re.M):
         yield "review Starter seats"
@@ -62,33 +97,94 @@ def valid_section(page, heading, text):
               for name, body in zip(sections[1::2], sections[2::2]) if name == heading]
     if len(bodies) != 1 or not bodies[0]:
         return False
-    body = re.sub(r"[\w.+-]+@[\w.-]+\.\w+", "[email]", bodies[0])
+    body = _masked(bodies[0])
     return text == heading + "\n\n" + body
 
 
-def conversation_flags(row, text):
-    question, _, answer = text.partition("\n\n")
-    for excerpt, customer in ((question, True), (answer, False)):
-        messages = []
-        for msg in row["messages"]:
-            if (msg["from"] == row["customer"]) != customer:
+QUALIFIER = re.compile(r"(?:only|unless|except|if|provided|subject to|but|however|"
+                       r"this applies|not|never|without|as long as)\b", re.I)
+
+
+def _omitted_context(source, spans, *, question=False):
+    """Flag clipped clauses and nearby qualifications for a person to check."""
+    previous = 0
+    for start, end in spans:
+        gap = source[previous:start].strip()
+        if not question and gap and previous and source[previous - 1] not in ".!?":
+            return True
+        previous = end
+        if not gap:
+            continue
+        # Ignore introductions and earlier independent sentences, not conditions.
+        prefix = re.split(r"(?<=[.!?])\s+", gap)[-1]
+        if QUALIFIER.match(prefix):
+            return True
+        if question or prefix.endswith((".", "!", "?")):
+            continue
+        if re.search(r"\b(?:if|only|not|unless|except|never|without|subject to)\b|n['’]t\b",
+                     prefix, re.I):
+            return True
+        if prefix.endswith(":") or re.search(r"\d+\)$", prefix):
+            continue
+        if not re.fullmatch(r"(?:(?:hi|hey|hello|dear) \S+|yes|yep|yeah|ok(?: so)?|and),?", prefix, re.I):
+            return True
+    tail = source[previous:].strip()
+    return bool(tail and (QUALIFIER.match(tail) or (not question and source[previous - 1] not in ".!?")))
+
+
+def _locate(turns, excerpt, customer, first=0):
+    """Match each excerpt in order, without joining text across message boundaries."""
+    spans = {}
+    turn, offset = first, 0
+    pieces = re.split(r"\n|(?<=[.!?]) +", excerpt) if customer else excerpt.splitlines()
+    for piece in pieces:
+        if not piece.strip():
+            continue
+        for index in range(turn, len(turns)):
+            is_customer, source = turns[index]
+            if is_customer != customer:
                 continue
-            raw = re.split(r"(?im)^(?:\s*>|On .+ wrote:|From:|-+ ?(?:Original Message|Forwarded))",
-                           msg["text"])[0]
-            cleaned = re.sub(r"[\w.+-]+@[\w.-]+\.\w+", "[email]", " ".join(raw.split()))
-            cleaned = re.sub(r"(?<!\w)(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?(?:\d[ .-]?){6,14}\d(?!\w)",
-                             lambda m: m[0] if re.fullmatch(r"\d{4}-\d\d-\d\d|\d{3}-\d\.\d\.\d{1,3}", m[0])
-                             else "[phone]", cleaned)
-            messages.append(cleaned)
-        # The reviewed cards sometimes concatenate separate customer excerpts.
-        remaining = " ".join(messages)
-        pieces = re.split(r"\n|(?<=[.!?]) +", excerpt) if customer else excerpt.splitlines()
-        if not excerpt.strip():
-            yield "empty excerpt"
-        for piece in pieces:
-            _, found, remaining = remaining.partition(piece)
-            if not found:
-                yield "question mismatch" if customer else "answer mismatch"
+            start = source.find(piece, offset if turn == index else 0)
+            if start >= 0:
+                turn, offset = index, start + len(piece)
+                spans.setdefault(index, []).append((start, offset))
                 break
+        else:
+            return {}
+    return spans
+
+
+def conversation_flags(row, text):
     if row["solved"] is not True:
         yield "thread not marked solved"
+    question, _, answer = text.partition("\n\n")
+    if not question.strip() or not answer.strip():
+        yield "empty excerpt"
+        return
+
+    turns = []
+    for msg in row["messages"]:
+        raw = QUOTE.split(msg["text"], maxsplit=1)[0]
+        turns.append((msg["from"] == row["customer"], _masked(" ".join(raw.split()))))
+
+    questions = _locate(turns, question, True)
+    if not questions:
+        yield "question mismatch"
+        return
+    if any(_omitted_context(turns[i][1], spans, question=True) for i, spans in questions.items()):
+        yield "check question context"
+    # Allow Q1, A1, Q2, A2, but never use A1 alone to answer Q2.
+    replies = _locate(turns, answer, False, min(questions) + 1)
+    if not replies:
+        yield "answer precedes question" if _locate(turns, answer, False) else "answer mismatch"
+        return
+    last = max(replies)
+    if last < max(questions):
+        yield "unanswered follow-up"
+    adjacent = {j for i in replies for j in (i - 1, i + 1)
+                if 0 <= j < len(turns) and j not in replies and not turns[j][0]}
+    if (any(_omitted_context(turns[i][1], spans) for i, spans in replies.items()) or
+            any(QUALIFIER.match(turns[j][1]) for j in adjacent)):
+        yield "check omitted context"
+    if any(customer and UNRESOLVED.search(body) for customer, body in turns[last + 1:]):
+        yield "check unresolved follow-up"
