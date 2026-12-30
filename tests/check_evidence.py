@@ -1,5 +1,12 @@
 """Local evidence inventory. Run with the same Neon CLI setup as check_isolation."""
 
+# V1-03A reviewed 64 cards and retained 174 searchable cards. The default
+# check still expects the original 181. With --current, whole-thread labels
+# and solved status can flag a solved question in a mixed conversation.
+# Reviewed omissions can also break continuous answer matches. Legacy promise
+# flags describe stored metadata. Check the source and the approved cuts
+# before treating any warning as a reason to change a card.
+
 import argparse
 import json
 import re

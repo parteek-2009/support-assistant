@@ -6,7 +6,7 @@ import json
 import subprocess
 
 from server.card_corrections import (
-    ORIGINAL, changes, fingerprint, inventory, preview, verify_corrected,
+    inventory, preview_promises, verify_corrected, verify_promise_result,
 )
 from server.isolation import _show
 from tests.check_evidence import project_id
@@ -19,18 +19,24 @@ def read_inventory(db):
 
 
 def check(rows, backup=None):
-    verify_corrected(rows, backup)
+    if any(r["kind"] == "conversation" and r["promise"] for r in rows):
+        verify_corrected(rows, backup)
+        raise ValueError("Conversation promise flags still pending")
+    verify_corrected(verify_promise_result(rows), backup)
     print("Verified 174 cards: 128 conversation, 46 documentation")
-    print("Verified all 19 edits and vectors, 7 exclusions, 155 unchanged rows and vectors")
+    print("Verified V1-03A recovery: 19 edits and vectors, 7 exclusions, 155 unchanged rows")
+    print("Only ten flags changed. Remaining promise flags:",
+          ", ".join(r["id"] for r in rows if r["promise"]))
 
 
 def dry_run(rows):
-    if len(rows) == 174:
-        check(rows)
-        return [], []
-    if fingerprint(rows) != ORIGINAL:
-        raise ValueError("Inventory fingerprint differs from the reviewed Neon snapshot")
-    return changes(rows, preview(rows))
+    targets = preview_promises(rows)
+    print(f"Read-only preview: {len(rows)} cards retained, {len(targets)} promise flags "
+          "true to false, no other changes")
+    print("Conversation cards:", ", ".join(r["id"] for r in targets))
+    print("Documentation flags retained:", ", ".join(
+        r["id"] for r in rows if r["kind"] == "doc" and r["promise"]))
+    return targets
 
 
 def verify_search(db, rows):
@@ -76,7 +82,7 @@ def main():
     import psycopg
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dry-run", action="store_true", help="Preview the signed-off corrections.")
+    parser.add_argument("--dry-run", action="store_true", help="Preview the promise flags only.")
     args = parser.parse_args()
     try:
         with connect() as db:
@@ -84,18 +90,12 @@ def main():
             db.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             rows = read_inventory(db)
             if args.dry_run:
-                edits, exclusions = dry_run(rows)
+                dry_run(rows)
             else:
                 check(rows)
             verify_search(db, rows)
     except (OSError, subprocess.SubprocessError, psycopg.Error, KeyError, TypeError):
         raise SystemExit("Read-only Neon inventory unavailable. Check CLI login and database access.") from None
-    if args.dry_run:
-        total = len(rows) - len(exclusions)
-        print(f"Read-only preview: {len(rows)} -> {total}, {len(edits)} edits, "
-              f"{len(exclusions)} exclusions, {total - len(edits)} unchanged")
-        if edits:
-            print("Reviewed decisions: 38 keep, 19 edit, 7 exclude")
 
 
 if __name__ == "__main__":

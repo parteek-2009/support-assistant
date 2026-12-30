@@ -9,6 +9,196 @@ def rows(path):
 
 
 class Corrections(unittest.TestCase):
+    def test_operator_rolls_back_after_post_write_drift_and_allows_a_clean_retry(self):
+        import sqlite3
+        from contextlib import closing
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from server.card_corrections import (
+            apply_promise_flags, backup_originals, backup_promises, fingerprint, inventory,
+            reviewed_cards,
+        )
+
+        # SQLite supplies a real, isolated transaction. Adapt the PostgreSQL lock,
+        # vector projection and parameter syntax, and run the actual flag UPDATE.
+        class LocalCards:
+            def transaction(self):
+                return db
+
+            def execute(self, sql, params=()):
+                if sql.startswith("LOCK TABLE"):
+                    return db.execute("BEGIN IMMEDIATE")
+                if sql.strip().startswith("SELECT"):
+                    cursor = db.execute("SELECT * FROM cards ORDER BY id")
+                    cursor.row_factory = lambda _, row: (*row[:5], bool(row[5]), *row[6:])
+                    return cursor
+                return db.execute(sql.replace("public.cards", "cards").replace("%s", "?"), params)
+
+        before, cards = reviewed_cards()
+        initial = [dict(c, embedding="[1,0]", embedding_model="local", search_terms="words",
+                        search_ok=1) for c in before]
+        with closing(sqlite3.connect(":memory:")) as db, TemporaryDirectory() as folder:
+            db.execute("""CREATE TABLE cards (id TEXT PRIMARY KEY, kind, source, date, text,
+                       promise, embedding, model, terms, ok)""")
+            db.executemany("""INSERT INTO cards VALUES (:id, :kind, :source, :date, :text,
+                           :promise, '[1,0]', 'local', 'words', 1)""", cards)
+            db.commit()
+            local = LocalCards()
+            original = inventory(local)
+            with patch.multiple("server.card_corrections", ORIGINAL=fingerprint(initial),
+                                V1_03A=fingerprint(original), BACKUP=Path(folder) / "legacy.json",
+                                PROMISE_BACKUP=Path(folder) / "flags" / "ten.json"):
+                with self.assertRaisesRegex(ValueError, "backup"):
+                    apply_promise_flags(local)
+                backup_promises(original)
+                with self.assertRaisesRegex(ValueError, "backup"):
+                    apply_promise_flags(local)
+                self.assertEqual(inventory(local), original)
+                backup_originals(initial)
+                db.execute("""CREATE TRIGGER drift AFTER UPDATE OF promise ON cards
+                           BEGIN UPDATE cards SET embedding='drift' WHERE id=NEW.id; END""")
+                with self.assertRaisesRegex(ValueError, "outside the ten"):
+                    apply_promise_flags(local)
+                self.assertEqual(inventory(local), original)
+                db.execute("DROP TRIGGER drift")
+                self.assertTrue(apply_promise_flags(local))
+                expected = [dict(r, promise=False) if r["kind"] == "conversation" else r
+                            for r in original]
+                self.assertEqual(inventory(local), expected)
+                self.assertFalse(apply_promise_flags(local))
+                self.assertEqual(inventory(local), expected)
+
+    def test_inventory_gate_requires_the_ten_flag_backup_on_final_rows(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from server.card_corrections import reviewed_cards
+        from tests.check_card_corrections import check
+
+        _, cards = reviewed_cards()
+        rows = [dict(c, search_ok=True, promise=False) if c["kind"] == "conversation"
+                else dict(c, search_ok=True) for c in cards]
+        with TemporaryDirectory() as folder, patch("server.card_corrections.PROMISE_BACKUP",
+                                                   Path(folder) / "missing.json"):
+            with self.assertRaisesRegex(ValueError, "backup"):
+                check(rows)
+
+    def test_dry_run_is_a_no_op_only_after_verified_completion(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from server.card_corrections import backup_promises, fingerprint, reviewed_cards
+        from tests.check_card_corrections import dry_run
+
+        _, cards = reviewed_cards()
+        rows = [dict(c, search_ok=True) for c in cards]
+        with TemporaryDirectory() as folder, patch("server.card_corrections.PROMISE_BACKUP",
+                                                   Path(folder) / "ten.json"), patch(
+                "server.card_corrections.V1_03A", fingerprint(rows)):
+            backup_promises(rows)
+            completed = [dict(r, promise=False) if r["kind"] == "conversation" else r for r in rows]
+            self.assertEqual(dry_run(completed), [])
+            with self.assertRaises(ValueError):
+                backup_promises(completed)
+            completed[0]["text"] += " Extra"
+            with self.assertRaises(ValueError):
+                dry_run(completed)
+
+    def test_promise_backup_recovers_the_174_rows_without_losing_vectors(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from server.card_corrections import (
+            backup_promises, fingerprint, reviewed_cards, verify_promise_result,
+        )
+
+        _, cards = reviewed_cards()
+        original = [dict(c, search_ok=True, embedding="[1,0]", search_terms="words") for c in cards]
+        final = [dict(r, promise=False) if r["kind"] == "conversation" else r for r in original]
+        with TemporaryDirectory() as folder, patch("server.card_corrections.V1_03A",
+                                                    fingerprint(original)):
+            path = Path(folder) / "ten.json"
+            with patch("server.card_corrections.PROMISE_BACKUP", path):
+                with self.assertRaisesRegex(ValueError, "backup"):
+                    verify_promise_result(final)
+                backup_promises(original)
+                saved = json.loads(path.read_text("utf-8"))
+                self.assertEqual(saved, [r for r in original
+                                         if r["kind"] == "conversation" and r["promise"]])
+                self.assertEqual(verify_promise_result(final), original)
+                for field in ("embedding", "search_terms"):
+                    dirty = [dict(r, **{field: "drift"}) if r["id"] == "C-0058.2" else r
+                             for r in final]
+                    with self.assertRaises(ValueError):
+                        verify_promise_result(dirty)
+                saved[0]["embedding"] = "[0,1]"
+                path.write_text(json.dumps(saved), "utf-8")
+                with self.assertRaises(ValueError):
+                    verify_promise_result(final)
+
+    def test_dry_run_reports_only_flag_changes_and_checks_isolation(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from server.card_corrections import fingerprint, reviewed_cards
+        from tests.check_card_corrections import dry_run
+
+        _, cards = reviewed_cards()
+        rows = [dict(c, search_ok=True, embedding="[1,0]") for c in cards]
+        original = [r.copy() for r in rows]
+        with patch("server.card_corrections.V1_03A", fingerprint(rows)):
+            with redirect_stdout(StringIO()) as report:
+                planned = dry_run(rows)
+        print(report.getvalue(), end="")
+        self.assertEqual(len(planned), 10)
+        self.assertEqual(rows, original)
+        self.assertIn("Overlap by ID: 0", report.getvalue())
+        self.assertIn("Overlap by link: 0", report.getvalue())
+        self.assertIn("10 promise flags", report.getvalue())
+
+    def test_dry_run_rejects_drift_in_174_even_when_all_text_is_correct(self):
+        from tests.check_card_corrections import dry_run
+        from server.card_corrections import reviewed_cards
+
+        _, cards = reviewed_cards()
+        drifted = [dict(c, embedding="[0,1]", search_ok=True) for c in cards]
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            dry_run(drifted)
+
+    def test_promise_preview_accepts_a_complete_retry_and_refuses_partial_or_wrong_rows(self):
+        from server.card_corrections import promise_changes, reviewed_cards
+
+        _, cards = reviewed_cards()
+        rows = [dict(card, search_ok=True) for card in cards]
+        targets = promise_changes(rows)
+        targets[0]["promise"] = False
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            promise_changes(rows)
+        for row in targets:
+            row["promise"] = False
+        self.assertEqual(promise_changes(rows), [])
+        for change in ({"source": "exports/wrong"}, {"text": "Unapproved cut"},
+                       {"promise": None}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                promise_changes([dict(r, **change) if r is targets[1] else r for r in rows])
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            promise_changes([dict(r, promise=False) for r in rows])
+
+    def test_promise_preview_selects_exactly_the_ten_reviewed_edits(self):
+        from server.card_corrections import promise_changes, reviewed_cards
+
+        _, cards = reviewed_cards()
+        current = [dict(card, search_ok=True) for card in cards]
+        original = [row.copy() for row in current]
+        targets = promise_changes(current)
+        self.assertEqual({row["id"] for row in targets}, {
+            "C-0008", "C-0021", "C-0043", "C-0058", "C-0058.2", "C-0111",
+            "C-0160", "C-0222.2", "C-0223", "C-0254",
+        })
+        self.assertEqual(len(targets), 10)
+        self.assertTrue(all(row["promise"] is True and row["kind"] == "conversation"
+                            for row in targets))
+        self.assertEqual({row["id"] for row in current if row["promise"] and row not in targets},
+                         {"doc-account-and-data-1", "doc-getting-started-3"})
+        self.assertEqual(current, original)
+
     def test_signed_off_decisions(self):
         approved = Path("kb/card-corrections.jsonl")
         self.assertTrue(approved.is_file(), "Missing reviewed decisions")
