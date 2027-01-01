@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, LoaderCircle, PencilLine } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -9,6 +9,19 @@ export function DraftWorkspace({ children }: { children: ReactNode }) {
   const [result, setResult] = useState<DraftResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [opening, setOpening] = useState(location.pathname.startsWith('/replies/'))
+
+  useEffect(() => {
+    if (!opening) return
+    const id = location.pathname.split('/')[2]
+    fetch('/api/messages/' + encodeURIComponent(id)).then(async response => {
+      if (response.redirected) return window.location.replace('/login')
+      if (!response.ok) throw new Error()
+      const saved = await response.json()
+      setMessage(saved.message)
+      setResult(saved)
+    }).catch(() => setError('Could not open this reply.')).finally(() => setOpening(false))
+  }, [opening])
 
   async function draft(event: FormEvent) {
     event.preventDefault()
@@ -28,10 +41,13 @@ export function DraftWorkspace({ children }: { children: ReactNode }) {
       if (!response.ok) {
         const error = await response.json().catch(() => null)
         setError(error?.detail === 'Unable to write the reply.' ? error.detail :
+          error?.detail === 'Message storage unavailable.' ? 'Could not save this draft. Your message is still here.' :
           response.status === 503 ? 'Full search is unavailable.' : 'Unable to understand the message.')
         return
       }
-      setResult(await response.json())
+      const draft = await response.json()
+      history.replaceState(null, '', '/replies/' + draft.id)
+      setResult(draft)
     } catch {
       setError('Could not reach Vesper. Your message is still here.')
     } finally {
@@ -39,25 +55,32 @@ export function DraftWorkspace({ children }: { children: ReactNode }) {
     }
   }
 
+  if (opening) return <p role="status">Opening reply…</p>
+  function reset() {
+    history.replaceState(null, '', '/')
+    setResult(null)
+  }
   if (result) {
     return (
       <div className="results enter">
         <div className="customer-turn">
           <div className="section-heading">
             <h3>Customer message</h3>
-            {result.failure ? (
-              <Button variant="ghost" size="sm" onClick={() => { setMessage(''); setResult(null) }}>
+            {result.failure || result.final_text ? (
+              <Button variant="ghost" size="sm" onClick={() => { setMessage(''); reset() }}>
                 New message
               </Button>
             ) : (
-              <Button variant="ghost" size="sm" onClick={() => setResult(null)}>
+              <Button variant="ghost" size="sm" onClick={reset}>
                 <PencilLine /> Edit message
               </Button>
             )}
           </div>
           <p>{message}</p>
         </div>
-        <Result {...result} />
+        <Result {...result} onSaved={saved => setResult(current =>
+          current?.id === result.id ? { ...current, ...saved } : current
+        )} />
       </div>
     )
   }
