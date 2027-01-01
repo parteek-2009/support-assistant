@@ -1,4 +1,5 @@
 """Run the built app in Chrome against authenticated FastAPI requests."""
+from unittest.mock import Mock
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -40,10 +41,13 @@ class BrowserCase(TurnCase):
         self.page.get_by_label("Customer message").fill(self.marker)
         self.button("Draft").click()
 
-    def growth(self):
+    def growth(self, *, seat_text="Growth has 5 seats per workspace."):
         self.kb({"label": "kb", "query": "Growth seats and price"})
-        self.db.return_value.execute.return_value.fetchall.return_value[0] = (
-            "C-1", "private-source", "What Growth includes\n\nGrowth has 5 seats per workspace.", 1)
+        cards = [f"What Growth includes\n\n{seat_text}", *(f"Card {n}" for n in range(2, 9))]
+        rows = [(f"C-{rank}", "private-source", text, rank) for rank, text in enumerate(cards, 1)]
+        cursor = Mock()
+        cursor.fetchall.return_value = rows
+        self.db.return_value.execute = Mock(return_value=cursor)
         price = answer(kind="product")
         seats = answer("Growth has five seats.", "C-1", "5 seats", "product")
         price["sentences"] += seats["sentences"]
@@ -53,6 +57,14 @@ class BrowserCase(TurnCase):
 
 
 class Sources(BrowserCase):
+    def test_highlights_every_exact_occurrence_in_context(self):
+        body = "Growth has 5 seats. Beyond 5 seats, extra seats cost more."
+        self.growth(seat_text=body)
+        self.page.get_by_label("Show evidence for C-1", exact=True).click()
+        dialog = self.page.get_by_role("dialog")
+        expect(dialog).to_contain_text(body)
+        expect(dialog.locator("mark")).to_have_text(["5 seats", "5 seats"])
+
     def test_citation_highlights_only_the_checked_words_inside_the_card(self):
         self.growth()
         self.page.get_by_label("Show evidence for C-1", exact=True).click()

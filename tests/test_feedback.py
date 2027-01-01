@@ -60,3 +60,35 @@ class Feedback(TurnCase):
         self.assertEqual(saved["review"]["comments"], [data["comment"]])
         self.assertAlmostEqual(float(saved["timing"]["cost_usd"]), 0.007055)
         self.trace.create_score.assert_not_called()
+
+    def test_twice_failed_draft_accepts_a_private_comment_without_becoming_a_reply(self):
+        invalid = terra(answer("Unknown source.", "C-999", "unknown", "product"))
+        draft = self.generate(invalid, terra(answer("No citation.", None, kind="product")))
+        url = "/api/messages/" + draft["id"]
+        note = "The explanation missed a condition."
+        response = self.client.post(url + "/comment", json={"text": note})
+        self.assertEqual(response.status_code, 200)
+        saved = self.client.get(url).json()
+        self.assertEqual(saved["review"]["comments"], [note])
+        self.assertIsNone(saved["review"]["rating"])
+        self.assertEqual(saved["failure"], draft["failure"])
+        self.assertNotIn("reply", saved)
+        self.assertIsNone(saved["final_text"])
+        self.assertEqual(self.client.post(url + "/rating", json={"rating": "up"}).status_code, 409)
+        self.assertEqual(self.post.call_count, 3)
+        self.trace.create_score.assert_not_called()
+
+    def test_failed_draft_comment_reaches_its_trace_masked_and_without_a_score(self):
+        bad = terra(answer("Unknown source.", "C-999", "unknown", "product"))
+        draft = self.generate(bad, bad)
+        url = "/api/messages/" + draft["id"]
+        note = "Contact editor@example.org about +1 (212) 555-0123."
+        self.assertEqual(self.client.post(url + "/comment", json={"text": note}).status_code, 200)
+        self.trace.create_event.assert_called_once()
+        event = self.trace.create_event.call_args.kwargs
+        self.assertEqual(event["trace_context"]["trace_id"], "fixture")
+        self.assertIn("[email]", event["output"])
+        self.assertIn("[phone]", event["output"])
+        self.assertNotIn("editor@", str(event))
+        self.assertNotIn("555-0123", str(event))
+        self.trace.create_score.assert_not_called()

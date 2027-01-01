@@ -66,14 +66,15 @@ class Store:
 
     def comment(self, message_id, text, version):
         with self.connection() as db:
-            lock_draft(db, message_id)
+            trace_id, has_reply = lock_draft(db, message_id, allow_failed=True)
             current = review(db, message_id)
             add_feedback(db, message_id, current, text, version)
-            return current
+        # Only failed drafts have no Done step to attach the feedback.
+        return current, None if has_reply else trace_id
 
     def done(self, message_id, text, comment, version):
         with self.connection() as db:
-            attempt = lock_draft(db, message_id)
+            trace_id, _ = lock_draft(db, message_id)
             current = review(db, message_id)
             if not current["rating"] or current["version"] != version:
                 raise HTTPException(422, "Rate this draft first.")
@@ -85,17 +86,20 @@ class Store:
                 UPDATE messages SET final_text = %s, done_at = clock_timestamp()
                 WHERE id = %s RETURNING done_at
             """, (text, message_id)).fetchone()
-        return {"final_text": text, "done_at": saved_at, "review": current}, attempt["trace_id"]
+        return {"final_text": text, "done_at": saved_at, "review": current}, trace_id
 
 
-def lock_draft(db, message_id):
+def lock_draft(db, message_id, *, allow_failed=False):
     row = db.execute("""
-        SELECT attempts FROM messages WHERE id = %s AND role = 'assistant'
-        AND done_at IS NULL AND jsonb_array_length(citations) > 0 FOR UPDATE
+        SELECT attempts->0->>'trace_id', jsonb_array_length(citations) > 0, private_note IS NOT NULL
+        FROM messages WHERE id = %s AND role = 'assistant' AND done_at IS NULL FOR UPDATE
     """, (message_id,)).fetchone()
     if not row:
         raise HTTPException(409, "This reply is unavailable for review.")
-    return row[0][0]
+    trace_id, has_reply, has_reason = row
+    if not has_reply and not (allow_failed and has_reason):
+        raise HTTPException(409, "This reply is unavailable for review.")
+    return trace_id, has_reply
 
 
 def review(db, message_id):
@@ -165,8 +169,9 @@ def read(db, message_id):
     result = {"id": str(message_id), "message": question, "issues": issues,
               "final_text": final, "done_at": saved_at}
     result["timing"] = {"stages": attempts[0]["stages"], "duration_ms": duration, "cost_usd": cost}
-    if sentences:
+    if sentences or note:
         result["review"] = review(db, message_id)
+    if sentences:
         result["facts"] = attempts[0]["facts"]
         if note:
             result["correction"] = note

@@ -78,7 +78,9 @@ export function DraftWorkspace({ children }: { children: ReactNode }) {
           </div>
           <p>{message}</p>
         </div>
-        <Result {...result} onSaved={saved => setResult({ ...result, ...saved })} />
+        <Result {...result} onSaved={saved => setResult(current =>
+          current?.id === result.id ? { ...current, ...saved } : current
+        )} />
       </div>
     )
   }

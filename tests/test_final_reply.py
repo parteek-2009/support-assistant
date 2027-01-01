@@ -76,3 +76,33 @@ class Clipboard(BrowserCase):
         expect(self.button("Copy")).to_have_count(0)
         expect(self.page.get_by_label("Edit reply")).to_have_value("Still editing")
         expect(self.button("Thumbs up")).to_have_attribute("aria-pressed", "true")
+
+    def test_late_done_for_one_message_cannot_replace_another_reply(self):
+        self.growth()
+        first = self.page.url
+        self.button("Thumbs up").click()
+        held = []
+        self.page.route("**/done", held.append)
+        with self.page.expect_request("**/done"):
+            self.button("Done").click()
+        self.button("Edit message").click()
+        self.kb({"label": "kb", "query": "Growth price"})
+        self.responses(terra(answer()))
+        self.page.get_by_label("Customer message").fill(self.marker + " second question")
+        self.button("Draft").click()
+        expect(self.button("Thumbs up")).to_be_visible()
+        second = self.page.url
+        self.assertNotEqual(first, second)
+
+        with self.page.expect_response("**/done") as response:
+            self.serve(held.pop())
+        self.assertTrue(response.value.ok)
+        response.value.finished()
+        self.page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        self.assertEqual(self.page.url, second)
+        expect(self.button("Copy")).to_have_count(0)
+        expect(self.button("Thumbs up")).to_have_attribute("aria-pressed", "false")
+        expect(self.page.get_by_text("Growth has five seats.")).to_have_count(0)
+        self.page.goto(first)
+        expect(self.button("Copy")).to_be_visible()
+        expect(self.page.get_by_text("Growth has five seats.")).to_be_visible()

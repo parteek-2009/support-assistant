@@ -1,28 +1,13 @@
 """Fictional turns only. Exercise the real SQL inside an outer rollback."""
-import json
 from contextlib import contextmanager
 from uuid import uuid4
 
 from psycopg.pq import TransactionStatus
 
 from server.messages import Store
-from server.search import connect_neon
-from tests.check_evidence import project_id
-from tests.check_isolation import BRANCH, DATABASE, PROJECT, _neon
+from tests.check_card_corrections import connect as fixture_connection
 from tests.test_draft import answer, terra
 from tests.test_routing import DraftCase
-
-
-def fixture_connection():
-    projects = json.loads(_neon("projects", "list", "--output", "json"))
-    rows = projects["projects"] if isinstance(projects, dict) else projects
-    pid = project_id(rows, PROJECT)
-    if not any(p["id"] == pid and p["region_id"] == "aws-ap-southeast-1" for p in rows):
-        raise ValueError("Unexpected test project")
-    dsn = _neon("connection-string", BRANCH, "--project-id", pid, "--database-name", DATABASE)
-    db = connect_neon(dsn)
-    db.read_only = False
-    return db
 
 
 @contextmanager

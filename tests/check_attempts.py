@@ -35,7 +35,7 @@ class Live(TurnCase):
             rows = self.live.api.observations.get_many(
                 trace_id=trace_id, fields="core,basic,io,metadata,model,usage").data
             # The observations can appear before all their metadata is readable.
-            timed = all(r.metadata and "duration_ms" in r.metadata for r in rows)
+            timed = all(r.metadata and "duration_ms" in r.metadata for r in rows if r.type != "EVENT")
             if len(rows) >= count and timed and any(r.name == "Vesper" and "outcome" in r.metadata for r in rows):
                 break
             time.sleep(1)
@@ -113,8 +113,19 @@ class Live(TurnCase):
 
 class Readback(Live):
     def test_attempts(self):
-        for outcome in ("passed", "corrected", "failed"):
-            self.verify_attempts(outcome)
+        self.verify_attempts("passed")
+        self.verify_attempts("corrected")
+        failed, trace_id = self.verify_attempts("failed")
+        url = "/api/messages/" + failed["id"]
+        note = f"Contact {EMAIL} about {PHONE}."
+        self.assertEqual(self.client.post(url + "/comment", json={"text": note}).status_code, 200)
+        self.assertEqual(self.client.get(url).json()["review"]["comments"], [note])
+        rows = self.observations(trace_id, 8)
+        event, = [r for r in rows if r.name == "Private feedback"]
+        self.assertIn("[email]", event.output)
+        self.assertIn("[phone]", event.output)
+        self.assertFalse(self.live.api.scores.get_many(trace_id=trace_id).data)
+        print("Failed draft retained a private comment. Original trace contains one masked event and no score.")
 
 
 if __name__ == "__main__":

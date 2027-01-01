@@ -73,25 +73,36 @@ def export(client, data):
         return None
 
 
+def masked_feedback(text):
+    try:
+        return safe_trace({"comment": text})["comment"]
+    except ValueError:
+        return "[redacted]"
+
+
+def failed_comment(client, trace_id, text):
+    """A failed draft can receive private feedback but never a rating."""
+    if client is None:
+        return
+    try:
+        client.create_event(name="Private feedback", trace_context={"trace_id": trace_id},
+                            output=masked_feedback(text))
+    except Exception:
+        return  # The comment already committed in Neon.
+
+
 def score(client, trace_id, saved):
     """Attach the review after commit. Never export an unfiltered edit or comment."""
     if client is None or not trace_id:
         return
-
-    def masked(text):
-        try:
-            return safe_trace({"comment": text})["comment"]
-        except ValueError:
-            return "[redacted]"
-
     review = saved["review"]
     try:
         client.create_score(
             trace_id=trace_id, score_id=str(review["version"]), name="draft_rating",
             data_type="BOOLEAN", value=int(review["rating"] == "up"),
-            comment=masked(review["reason"]) if review["reason"] else None,
-            metadata={"comments": [masked(text) for text in review["comments"]],
-                      "final_text": masked(saved["final_text"])},
+            comment=masked_feedback(review["reason"]) if review["reason"] else None,
+            metadata={"comments": [masked_feedback(text) for text in review["comments"]],
+                      "final_text": masked_feedback(saved["final_text"])},
         )
     except Exception:
         # Scoring is best effort. A saved reply stays saved even if tracing is down.

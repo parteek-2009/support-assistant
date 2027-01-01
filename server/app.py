@@ -18,7 +18,7 @@ from .draft import confirmed, write
 from .embeddings import load_model
 from .evidence import cited_facts
 from .search import SearchUnavailable, search_queries
-from .tracing import export, score, trace_client
+from .tracing import export, failed_comment, score, trace_client
 from .understand import thread_history, understand
 
 DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -107,7 +107,10 @@ def rate(message_id: UUID, data: Rating, request: Request):
 
 @app.post("/api/messages/{message_id}/comment")
 def comment(message_id: UUID, data: Comment, request: Request):
-    return request.app.state.messages.comment(message_id, data.text, data.version)
+    review, trace_id = request.app.state.messages.comment(message_id, data.text, data.version)
+    if trace_id:
+        failed_comment(request.app.state.tracing, trace_id, data.text)
+    return review
 
 
 @app.post("/api/messages/{message_id}/done")

@@ -1,14 +1,13 @@
 import { Dialog } from 'radix-ui'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import type { DraftResult } from './Result'
+import type { Card, DraftResult } from './Result'
 import { Button } from '@/components/ui/button'
 import './sources.css'
 
 type SourceProps = { title: string; body: string; quote?: string; close: () => void }
 
 export function Source({ title, body, quote, close }: SourceProps) {
-  const start = quote ? body.indexOf(quote) : -1
   return (
     <Dialog.Root open onOpenChange={open => { if (!open) close() }}>
       <Dialog.Portal>
@@ -16,9 +15,9 @@ export function Source({ title, body, quote, close }: SourceProps) {
         <Dialog.Content className="evidence-dialog">
           <Dialog.Title>{title}</Dialog.Title>
           <Dialog.Description className="evidence-body">
-            {quote && start >= 0 && body.lastIndexOf(quote) === start
-              ? <>{body.slice(0, start)}<mark>{quote}</mark>{body.slice(start + quote.length)}</>
-              : body}
+            {quote ? body.split(quote).map((part, i) => (
+              <Fragment key={i}>{i > 0 && <mark>{quote}</mark>}{part}</Fragment>
+            )) : body}
           </Dialog.Description>
           <Dialog.Close asChild><Button>Close source</Button></Dialog.Close>
         </Dialog.Content>
@@ -27,10 +26,9 @@ export function Source({ title, body, quote, close }: SourceProps) {
   )
 }
 
-type SourcesProps = Pick<DraftResult, 'issues' | 'reply' | 'timing'>
+type SourcesProps = Pick<DraftResult, 'issues' | 'reply' | 'timing'> & { cards: Card[] }
 
-export function Sources({ issues, reply, timing }: SourcesProps) {
-  const cards = issues.flatMap(i => i.label === 'kb' ? i.cards : [])
+export function Sources({ cards, issues, reply, timing }: SourcesProps) {
   const cited = new Set(reply?.sentences.flatMap(s => s.citations.map(c => c.id)))
   const [selected, select] = useState<number | null>(null)
   const card = selected === null ? null : cards[selected]

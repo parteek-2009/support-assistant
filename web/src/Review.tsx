@@ -18,12 +18,12 @@ type ReviewProps = {
   notes: ReactNode
   initial?: Feedback
   onSaved: (saved: Saved) => void
-  reply: NonNullable<DraftResult['reply']>
+  reply: DraftResult['reply']
   children: (compact: boolean) => ReactNode
 }
 
 export function Review({ id, reply, notes, initial, children, onSaved }: ReviewProps) {
-  const original = reply.sentences.map(s => s.text).join(' ')
+  const original = reply?.sentences.map(s => s.text).join(' ') ?? ''
   const [text, setText] = useState(original)
   const [editing, setEditing] = useState(false)
   const edited = original !== text
@@ -31,13 +31,13 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
     rating: null, version: null, reason: null, comments: [],
   })
   const [comment, setComment] = useState('')
-  const [earlier, setEarlier] = useState('')
+  const [enteredAfterRating, setEnteredAfterRating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [ack, setAck] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const needsReason = review.rating === 'down' && !review.reason
-  const fresh = !!comment.trim() && (!needsReason || comment.trim() !== earlier)
+  const fresh = !!comment.trim() && (!needsReason || enteredAfterRating)
   const blocked = !text.trim() ? 'Enter a reply to continue.' : !review.rating
     ? 'Rate this draft to continue.' : needsReason && !fresh ? 'Add a new reason in private chat.' : ''
 
@@ -65,7 +65,7 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
         setComment('')
         setAck(true)
       } else if (rating === 'down') {
-        setEarlier(comment.trim())
+        setEnteredAfterRating(false)
         requestAnimationFrame(() => input.current?.focus())
       }
     } catch {
@@ -77,35 +77,37 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
 
   return (
     <>
-      <section className="question">
-        <div className="draft-head">
-          <h3><FileText size={17} /> {reply.confidence ? 'Draft reply' : 'Clarification'}</h3>
-          {reply.confidence && <span className={'confidence ' + reply.confidence}>{reply.confidence}</span>}
-        </div>
-        {editing ? (
-          <Textarea autoFocus aria-label="Edit reply" className="reply-editor"
-            value={text} disabled={busy} onChange={event => setText(event.target.value)} />
-        ) : edited && <p>{text}</p>}
-        {children(editing || edited)}
-        {edited && <small className="edit-hint">Edited · Check the original sources against your changes.</small>}
-        <div className="draft-footer">
-          <div role="group" aria-label="Rate this draft" className="rating">
-            {(['up', 'down'] as const).map(value => (
-              <Button key={value} size="icon-sm" variant="ghost" aria-label={'Thumbs ' + value}
-                aria-pressed={review.rating === value} disabled={busy}
-                onClick={() => submit('rating', value)}>
-                {value === 'up' ? <ThumbsUp /> : <ThumbsDown />}
-              </Button>
-            ))}
+      {reply && (
+        <section className="question">
+          <div className="draft-head">
+            <h3><FileText size={17} /> {reply.confidence ? 'Draft reply' : 'Clarification'}</h3>
+            {reply.confidence && <span className={'confidence ' + reply.confidence}>{reply.confidence}</span>}
           </div>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setEditing(!editing)}>
-            <Pencil /> {editing ? 'Preview' : 'Edit'}
-          </Button>
-          <Button size="sm" disabled={busy || !!blocked} aria-describedby="review-hint"
-            onClick={() => submit('done')}><Check />Done</Button>
-        </div>
-        <small id="review-hint" role="status">{blocked}</small>
-      </section>
+          {editing ? (
+            <Textarea autoFocus aria-label="Edit reply" className="reply-editor"
+              value={text} disabled={busy} onChange={event => setText(event.target.value)} />
+          ) : edited && <p>{text}</p>}
+          {children(editing || edited)}
+          {edited && <small className="edit-hint">Edited · Check the original sources against your changes.</small>}
+          <div className="draft-footer">
+            <div role="group" aria-label="Rate this draft" className="rating">
+              {(['up', 'down'] as const).map(value => (
+                <Button key={value} size="icon-sm" variant="ghost" aria-label={'Thumbs ' + value}
+                  aria-pressed={review.rating === value} disabled={busy}
+                  onClick={() => submit('rating', value)}>
+                  {value === 'up' ? <ThumbsUp /> : <ThumbsDown />}
+                </Button>
+              ))}
+            </div>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setEditing(!editing)}>
+              <Pencil /> {editing ? 'Preview' : 'Edit'}
+            </Button>
+            <Button size="sm" disabled={busy || !!blocked} aria-describedby="review-hint"
+              onClick={() => submit('done')}><Check />Done</Button>
+          </div>
+          <small id="review-hint" role="status">{blocked}</small>
+        </section>
+      )}
       <section className="private-note">
         <h3><LockKeyhole size={15} /> Private chat</h3>
         {notes}
@@ -115,7 +117,11 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
         <div className="private-input">
           <Textarea id="feedback" ref={input} aria-label="Private feedback" value={comment}
             placeholder={needsReason ? 'Give a reason for your rating…' : 'Leave private feedback…'}
-            disabled={busy} onChange={e => { setComment(e.target.value); setAck(false) }}
+            disabled={busy} onChange={e => {
+              if (needsReason && e.target.value.trim() !== comment.trim()) setEnteredAfterRating(true)
+              setComment(e.target.value)
+              setAck(false)
+            }}
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()

@@ -6,7 +6,7 @@ import { SavedReply, type Saved } from './SavedReply'
 import { Source, Sources } from './Sources'
 import { Button } from '@/components/ui/button'
 
-type Card = { id: string; text: string }
+export type Card = { id: string; text: string }
 type Issue =
   | { label: 'unclear'; question: string; private_reason: string }
   | { label: 'account' | 'ops' | 'bug'; confidence?: 'Not sure'; private_reason: string }
@@ -73,9 +73,20 @@ export function Result({ id, review, issues, reply, correction, failure, facts, 
   DraftResult & { onSaved: (saved: Saved) => void }) {
   const [show, setShow] = useState(false)
   const cards = issues.flatMap(issue => issue.label === 'kb' ? issue.cards : [])
-  const sources = cards.length > 0 && <Sources issues={issues} reply={reply} timing={timing} />
+  const sources = cards.length > 0 && <Sources cards={cards} issues={issues} reply={reply} timing={timing} />
   const mixed = issues.length > 1
   const notes = <>
+    {failure && (
+      <div className="failed-draft" role="alert">
+        <div className="draft-head">
+          <strong>Checks failed</strong>
+          <strong>{failure.confidence}</strong>
+        </div>
+        <p>{failure.reason}</p>
+        <h4>Final attempt · Read only</h4>
+        <p>{failure.text}</p>
+      </div>
+    )}
     {correction && <p>{correction}</p>}
     {issues.map((issue, i) => issue.private_reason && (
       <p key={i}>
@@ -118,24 +129,13 @@ export function Result({ id, review, issues, reply, correction, failure, facts, 
             {notes}
           </SavedReply>
         )}
-        {reply && !failure && !final_text && (
-          <Review id={id} reply={reply} initial={review} notes={notes} onSaved={onSaved}>
-            {compact => <Reply reply={reply} cards={cards} facts={facts} compact={compact} />}
+        {(reply || failure) && !final_text && (
+          <Review id={id} reply={failure ? undefined : reply} initial={review} notes={notes} onSaved={onSaved}>
+            {compact => reply && <Reply reply={reply} cards={cards} facts={facts} compact={compact} />}
           </Review>
         )}
-        {(!reply || failure) && <section className="private-note">
+        {!reply && !failure && <section className="private-note">
           <h3><LockKeyhole size={15} /> Private note</h3>
-          {failure && (
-            <div className="failed-draft" role="alert">
-              <div className="draft-head">
-                <strong>Checks failed</strong>
-                <strong>{failure.confidence}</strong>
-              </div>
-              <p>{failure.reason}</p>
-              <h4>Final attempt · Read only</h4>
-              <p>{failure.text}</p>
-            </div>
-          )}
           {notes}
         </section>}
       </div>
