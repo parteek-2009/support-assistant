@@ -536,3 +536,67 @@
     display: none;
   }
 }
+
+.issue-labels {
+  flex-wrap: wrap;
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+.issue-labels:empty {
+  display: none;
+}
+.confidence, .cite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 13px;
+}
+.confidence {
+  padding: 4px 10px;
+  border-radius: 8px;
+}
+.High { background: #e2f4e9; color: #226343; }
+.Medium { background: #fff4d3; color: #825211; }
+.Low { background: #ffe9da; color: #9b3f17; }
+.cite {
+  vertical-align: middle;
+  margin-left: 4px;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #ebedff;
+  color: #414fa2;
+}
+.cite:hover, .cite[aria-expanded=true] {
+  background: #4755a5;
+  color: white;
+}
+.excerpt {
+  border-left: 3px solid #8993d5;
+  margin-top: 16px;
+  padding-left: 14px;
+  font-size: 13px;
+  color: #475578;
+}
+.excerpt p {
+  margin-top: 4px;
+}
+
+.failed-draft {
+  margin-top: 14px;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff4f3;
+  border: 1px solid #efd0ce;
+  color: #893432;
+}
+.failed-draft h4 {
+  margin-top: 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.failed-draft p:last-child {
+  color: #39282d;
+}

@@ -11,10 +11,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import router, signed_in
+from .draft import write
 from .embeddings import load_model
-from .search import SearchUnavailable, search
+from .search import SearchUnavailable, search_queries
 from .tracing import export, trace_client
-from .understand import understand
+from .understand import thread_history, understand
 
 DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
@@ -57,32 +58,45 @@ class DraftRequest(BaseModel):
 @app.post("/api/draft")
 def draft(data: DraftRequest, request: Request):
     started = perf_counter()
-    trace = {"input": {"message_chars": len(data.message)}}
+    trace = {}
     try:
-        issues, usage = understand(data.message)
+        return generate_reply(data.message, request.app.state.embeddings, trace)
+    finally:
+        trace["duration_ms"] = (perf_counter() - started) * 1000
+        export(request.app.state.tracing, trace)
+
+
+def generate_reply(message, model, trace, *, thread=None, history=()):
+    started = perf_counter()
+    trace["input"] = {"message_chars": len(message)}
+    try:
+        issues, usage = understand(message, thread=thread, history=history)
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        export(request.app.state.tracing, {**trace, "error": "understand"})
+        trace["error"] = "understand"
         raise HTTPException(502, "Unable to understand the message.") from None
     usage["duration_ms"] = (perf_counter() - started) * 1000
     trace.update(understand=usage, cost_usd=usage["cost_usd"], output={"issues": issues})
-    trace["searches"] = []
+    queries = [issue["query"] for issue in issues if issue["label"] == "kb"]
+    try:
+        trace["searches"] = search_queries(queries, model)
+    except SearchUnavailable:
+        trace["error"] = "search"
+        raise HTTPException(503, "Full search is unavailable.") from None
+    results = iter(trace["searches"])
     visible = []
     for issue in issues:
-        if issue["label"] != "kb":
+        if issue["label"] == "kb":
+            cards = [{"id": card["id"], "text": card["text"]} for card in next(results)["cards"]]
+            visible.append({"label": "kb", "cards": cards})
+        else:
             visible.append(issue)
-            continue
-        try:
-            result = search(issue["query"], request.app.state.embeddings)
-        except SearchUnavailable:
-            trace.update(error="search", duration_ms=(perf_counter() - started) * 1000)
-            export(request.app.state.tracing, trace)
-            raise HTTPException(503, "Full search is unavailable.") from None
-        trace["searches"].append({"query": issue["query"], **result})
-        visible.append({"label": "kb", "cards": [
-            {"id": card["id"], "text": card["text"]} for card in result["cards"]]})
-    trace["duration_ms"] = (perf_counter() - started) * 1000
-    export(request.app.state.tracing, trace)
-    return {"issues": visible}
+    response = {"issues": visible}
+    try:
+        response.update(write(message, thread_history(thread, history), issues, visible, trace))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        trace["error"] = "write"
+        raise HTTPException(502, "Unable to write the reply.") from None
+    return response
 
 
 @app.get("/{path:path}")

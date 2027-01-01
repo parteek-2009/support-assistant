@@ -2,6 +2,7 @@
 
 import os
 
+from .draft import MODEL as WRITER, confirmed
 from .privacy import safe_trace
 from .understand import MODEL
 
@@ -26,6 +27,11 @@ def export(client, data):
         inputs, output = safe.pop("input", None), safe.pop("output", None)
         usage = safe.pop("understand", None)
         searches = safe.pop("searches", [])
+        attempts = data.get("attempts", [])
+        if attempts and "message" in attempts[-1]:
+            failed = any(attempts[-1]["checks"].values())
+            safe["outcome"] = "failed" if failed else "corrected" if len(attempts) == 2 else "passed"
+        card_ids = {c["id"] for search in searches for c in search["cards"]}
         root = client.start_observation(name="Vesper", input=inputs, output=output, metadata=safe)
         if usage:
             root.start_observation(
@@ -39,6 +45,22 @@ def export(client, data):
             root.start_observation(
                 name="Search", as_type="retriever", input={"query": query} if query else None,
                 output={"cards": result.pop("cards")}, metadata=result,
+            ).end()
+        for number, attempt in enumerate(attempts, 1):
+            if "message" in attempt:
+                masked = safe_trace(attempt)
+                sources = [ref for ref in attempt["sources"] if ref in card_ids or ref in confirmed()]
+                root.start_observation(
+                    name="Write", as_type="generation", model=WRITER,
+                    output=masked.get("message", "[redacted]"),
+                    usage_details={"input": masked["input_tokens"], "output": masked["output_tokens"]},
+                    cost_details={"total": masked["cost_usd"]},
+                    metadata={"attempt": number, "duration_ms": masked["duration_ms"], "sources": sources},
+                ).end()
+            root.start_observation(
+                name="Safety checks", as_type="guardrail",
+                output={key: reason or "pass" for key, reason in attempt["checks"].items()},
+                metadata={"attempt": number, "duration_ms": attempt["check_ms"]},
             ).end()
         root.end()
         return root.trace_id

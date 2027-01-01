@@ -79,16 +79,19 @@ class Understanding(BaseModel):
     issues: list[Issue]
 
 
-def understand(message, *, thread=None, history=()):
-    turns = [{"question": turn["question"], "final_reply": turn.get("final_reply")}
+def thread_history(thread, history):
+    return [{"question": turn["question"], "final_reply": turn.get("final_reply")}
              for turn in history if thread and turn["thread"] == thread]
+
+
+def request_model(model, instructions, payload, schema, rates):
     response = httpx.post(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
-        json={"model": MODEL, "store": False, "instructions": INSTRUCTIONS,
-              "input": json.dumps({"message": message, "history": turns}),
-              "text": {"format": {"type": "json_schema", "name": "understanding",
-                                  "strict": True, "schema": Understanding.model_json_schema()}}},
+        json={"model": model, "store": False, "instructions": instructions,
+              "input": json.dumps(payload, ensure_ascii=False),
+              "text": {"format": {"type": "json_schema", "name": schema.__name__.lower(),
+                                  "strict": True, "schema": schema.model_json_schema()}}},
         timeout=20,
     )
     response.raise_for_status()
@@ -97,13 +100,19 @@ def understand(message, *, thread=None, history=()):
              for part in entry["content"] if part["type"] == "output_text"]
     if result["status"] != "completed" or len(parts) != 1:
         raise ValueError("Incomplete model result")
-    parsed = Understanding.model_validate_json(parts[0], strict=True)
-    if not parsed.issues:
-        raise ValueError("Empty model result")
+    parsed = schema.model_validate_json(parts[0], strict=True)
     usage = result["usage"]
     inputs, outputs = usage["input_tokens"], usage["output_tokens"]
     if any(type(n) is not int or n < 0 for n in (inputs, outputs)):
         raise ValueError("Invalid usage")
-    cost = (inputs * INPUT_PER_MILLION + outputs * OUTPUT_PER_MILLION) / 1_000_000
-    return [item.route() for item in parsed.issues], {
-        "input_tokens": inputs, "output_tokens": outputs, "cost_usd": cost}
+    cost = (inputs * rates[0] + outputs * rates[1]) / 1_000_000
+    return parsed, {"input_tokens": inputs, "output_tokens": outputs, "cost_usd": cost}
+
+
+def understand(message, *, thread=None, history=()):
+    payload = {"message": message, "history": thread_history(thread, history)}
+    parsed, usage = request_model(MODEL, INSTRUCTIONS, payload, Understanding,
+                                  (INPUT_PER_MILLION, OUTPUT_PER_MILLION))
+    if not parsed.issues:
+        raise ValueError("Empty model result")
+    return [item.route() for item in parsed.issues], usage
