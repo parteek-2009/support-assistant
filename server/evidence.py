@@ -57,6 +57,12 @@ def facts(lines):
     return confirmed
 
 
+def cited_facts(sentences, rows):
+    """Snapshot only the confirmed rows referenced by this displayed reply."""
+    return {ref["id"]: rows[ref["id"]] for s in sentences for ref in s["citations"]
+            if ref["id"] in rows}
+
+
 def flags(text):
     """Review signals only. Neither a clean scan nor a thread label proves resolution."""
     if _masked(text) != text or re.search(r"\S+@\S+", text):

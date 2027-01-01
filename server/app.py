@@ -2,6 +2,8 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import perf_counter
+from typing import Literal
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -10,11 +12,13 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import messages
 from .auth import router, signed_in
-from .draft import write
+from .draft import confirmed, write
 from .embeddings import load_model
+from .evidence import cited_facts
 from .search import SearchUnavailable, search_queries
-from .tracing import export, trace_client
+from .tracing import export, score, trace_client
 from .understand import thread_history, understand
 
 DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -24,6 +28,7 @@ DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 async def lifespan(app: FastAPI):
     app.state.embeddings = load_model()
     app.state.tracing = trace_client()
+    app.state.messages = messages.Store()
     yield
 
 
@@ -60,10 +65,56 @@ def draft(data: DraftRequest, request: Request):
     started = perf_counter()
     trace = {}
     try:
-        return generate_reply(data.message, request.app.state.embeddings, trace)
+        result = generate_reply(data.message, request.app.state.embeddings, trace)
     finally:
         trace["duration_ms"] = (perf_counter() - started) * 1000
-        export(request.app.state.tracing, trace)
+        trace_id = export(request.app.state.tracing, trace)
+    result["id"] = str(uuid4())
+    result["timing"] = messages.timing(trace)
+    if "reply" in result and trace["searches"]:
+        result["facts"] = cited_facts(result["reply"]["sentences"], confirmed())
+    request.app.state.messages.save(data.message, result, trace_id)
+    return result
+
+
+@app.get("/api/messages/{message_id}")
+def get_message(message_id: UUID, request: Request):
+    return request.app.state.messages.read(message_id)
+
+
+class Comment(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=32000)
+    version: UUID | None = None
+
+
+class Rating(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rating: Literal["up", "down"]
+
+
+class FinalReply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(pattern=r"\S", max_length=32000)
+    version: UUID
+    comment: str = Field(default="", max_length=32000)
+
+
+@app.post("/api/messages/{message_id}/rating")
+def rate(message_id: UUID, data: Rating, request: Request):
+    return request.app.state.messages.rate(message_id, data.rating)
+
+
+@app.post("/api/messages/{message_id}/comment")
+def comment(message_id: UUID, data: Comment, request: Request):
+    return request.app.state.messages.comment(message_id, data.text, data.version)
+
+
+@app.post("/api/messages/{message_id}/done")
+def done(message_id: UUID, data: FinalReply, request: Request):
+    saved, trace_id = request.app.state.messages.done(message_id, data.text, data.comment.strip(), data.version)
+    score(request.app.state.tracing, trace_id, saved)
+    return saved
 
 
 def generate_reply(message, model, trace, *, thread=None, history=()):

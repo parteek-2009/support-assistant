@@ -71,3 +71,28 @@ def export(client, data):
     except Exception:
         # A blocked or unavailable trace must not block the request or be replayed.
         return None
+
+
+def score(client, trace_id, saved):
+    """Attach the review after commit. Never export an unfiltered edit or comment."""
+    if client is None or not trace_id:
+        return
+
+    def masked(text):
+        try:
+            return safe_trace({"comment": text})["comment"]
+        except ValueError:
+            return "[redacted]"
+
+    review = saved["review"]
+    try:
+        client.create_score(
+            trace_id=trace_id, score_id=str(review["version"]), name="draft_rating",
+            data_type="BOOLEAN", value=int(review["rating"] == "up"),
+            comment=masked(review["reason"]) if review["reason"] else None,
+            metadata={"comments": [masked(text) for text in review["comments"]],
+                      "final_text": masked(saved["final_text"])},
+        )
+    except Exception:
+        # Scoring is best effort. A saved reply stays saved even if tracing is down.
+        return
