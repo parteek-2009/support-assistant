@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from server.app import app
 
 
-class Routing(unittest.TestCase):
+class DraftCase(unittest.TestCase):
     def setUp(self):
         code = secrets.token_urlsafe()
         self.enterContext(patch.dict(os.environ, VESPER_PASSCODE=code,
@@ -30,13 +30,20 @@ class Routing(unittest.TestCase):
     def draft(self, message, **extra):
         return self.client.post("/api/draft", json={"message": message, **extra})
 
-    def test_protected_route_rejects_blank_input_without_contacting_providers(self):
-        self.assertEqual(self.draft("  ").status_code, 422)
-        self.assertEqual(self.draft("Hi", history=["untrusted"]).status_code, 422)
-        self.client.post("/logout")
-        self.assertEqual(self.draft("How much?").status_code, 303)
-        self.post.assert_not_called()
-        self.db.assert_not_called()
+    def kb(self, *issues):
+        self.luna(*issues)
+        app.state.embeddings.query_embed.side_effect = lambda queries: iter([[0.25] * 384])
+        db = self.db.return_value.__enter__.return_value = self.db.return_value
+        rows = [(f"C-{n}", "private-source", f"Card {n}", n) for n in range(1, 10)]
+        db.execute.return_value.fetchall.return_value = rows
+
+    def responses(self, *outputs):
+        self.post.side_effect = [self.post.return_value, *[
+            httpx.Response(200, request=httpx.Request("POST", "https://example.org"),
+                json={"status": "completed", "usage": {"input_tokens": 5000, "output_tokens": 400},
+                      "output": [{"type": "message", "content": [
+                          {"type": "output_text", "text": json.dumps(output)}]}]})
+            for output in outputs]]
 
     def luna(self, *issues):
         rows = [dict({"query": "", "question": "", "refund": False}, **item)
@@ -45,6 +52,16 @@ class Routing(unittest.TestCase):
             json={"status": "completed", "usage": {"input_tokens": 300, "output_tokens": 50},
                   "output": [{"type": "message", "content": [
                       {"type": "output_text", "text": json.dumps({"issues": rows})}]}]})
+
+
+class Routing(DraftCase):
+    def test_protected_route_rejects_blank_input_without_contacting_providers(self):
+        self.assertEqual(self.draft("  ").status_code, 422)
+        self.assertEqual(self.draft("Hi", history=["untrusted"]).status_code, 422)
+        self.client.post("/logout")
+        self.assertEqual(self.draft("How much?").status_code, 303)
+        self.post.assert_not_called()
+        self.db.assert_not_called()
 
     def test_unclear_request_yields_question_and_private_reason_only(self):
         question = "What happens when you try to use a sender?"
@@ -160,6 +177,9 @@ class Routing(unittest.TestCase):
         db = self.db.return_value.__enter__.return_value = self.db.return_value
         rows = [(f"C-{n}", "private-source", f"Card {n}", n) for n in range(1, 10)]
         db.execute.return_value.fetchall.return_value = rows
+        from tests.test_draft import answer, terra
+        self.responses(terra(answer("Growth includes five seats.", "plan.growth.seats",
+                                    "5 seats included", "product", "Confirmed limit.")))
         result = self.draft("How many seats? Why did my calls fail?")
         self.assertEqual(result.status_code, 200)
         handoff, kb = result.json()["issues"]
@@ -169,10 +189,13 @@ class Routing(unittest.TestCase):
         self.assertEqual(kb["cards"][0]["text"], "Card 1")
         self.assertNotIn("private-source", result.text)
         self.assertEqual(self.db.call_count, 2)
-        self.assertEqual(self.post.call_count, 1)
+        self.assertEqual([c.kwargs["json"]["model"] for c in self.post.call_args_list],
+                         ["gpt-6-luna", "gpt-6.1-terra"])
         app.state.embeddings.query_embed.assert_called_once_with(["Growth seats"])
         stages = [call.kwargs for call in self.root.start_observation.call_args_list]
-        self.assertEqual([s["name"] for s in stages], ["Understand", "Search"])
+        self.assertEqual([s["name"] for s in stages],
+                         ["Understand", "Search", "Write", "Safety checks"])
+        self.assertEqual(list(stages[-1]["output"].values()), ["pass"] * 5)
         self.assertEqual(stages[1]["input"], {"query": "Growth seats"})
         self.assertEqual(stages[1]["output"]["cards"][0], {"id": "C-1", "bm25": 1, "cosine": 1})
         self.assertEqual(len(stages[1]["output"]["cards"]), 8)

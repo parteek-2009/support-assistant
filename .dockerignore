@@ -1,5 +1,6 @@
 **
 !Dockerfile
+!kb/facts.md
 !railway.toml
 !server/
 !server/*.py

@@ -96,3 +96,26 @@ def search(query, model, connect=connect_neon):
     return {"cards": cards, "bm25_start_ms": w_start, "bm25_end_ms": w_end,
             "cosine_start_ms": m_start, "cosine_end_ms": m_end,
             "duration_ms": (perf_counter() - start) * 1000}
+
+
+def search_queries(queries, model):
+    """Overlap independent queries while bounding the number of Neon connections."""
+    if not queries:
+        return []
+    start = perf_counter()
+
+    def retrieve(query):
+        began = (perf_counter() - start) * 1000
+        return {"query": query, "start_ms": began, **search(query, model)}
+
+    if len(queries) == 1:
+        return [retrieve(queries[0])]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(retrieve, queries))
+    seen = {}
+    for result in results:
+        for card in result["cards"]:
+            evidence = card["source"], card["text"]
+            if seen.setdefault(card["id"], evidence) != evidence:
+                raise SearchUnavailable("Card changed between searches")
+    return results

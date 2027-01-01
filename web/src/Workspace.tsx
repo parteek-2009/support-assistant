@@ -2,11 +2,11 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, LoaderCircle, PencilLine } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { Result, type Issue } from './Result'
+import { Result, type DraftResult } from './Result'
 
 export function DraftWorkspace({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState('')
-  const [issues, setIssues] = useState<Issue[]>([])
+  const [result, setResult] = useState<DraftResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -26,10 +26,12 @@ export function DraftWorkspace({ children }: { children: ReactNode }) {
         return
       }
       if (!response.ok) {
-        setError(response.status === 503 ? 'Full search is unavailable.' : 'Unable to understand the message.')
+        const error = await response.json().catch(() => null)
+        setError(error?.detail === 'Unable to write the reply.' ? error.detail :
+          response.status === 503 ? 'Full search is unavailable.' : 'Unable to understand the message.')
         return
       }
-      setIssues((await response.json()).issues)
+      setResult(await response.json())
     } catch {
       setError('Could not reach Vesper. Your message is still here.')
     } finally {
@@ -37,19 +39,25 @@ export function DraftWorkspace({ children }: { children: ReactNode }) {
     }
   }
 
-  if (issues.length) {
+  if (result) {
     return (
       <div className="results enter">
         <div className="customer-turn">
           <div className="section-heading">
             <h3>Customer message</h3>
-            <Button variant="ghost" size="sm" onClick={() => setIssues([])}>
-              <PencilLine /> Edit message
-            </Button>
+            {result.failure ? (
+              <Button variant="ghost" size="sm" onClick={() => { setMessage(''); setResult(null) }}>
+                New message
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => setResult(null)}>
+                <PencilLine /> Edit message
+              </Button>
+            )}
           </div>
           <p>{message}</p>
         </div>
-        <Result issues={issues} />
+        <Result {...result} />
       </div>
     )
   }
@@ -71,7 +79,7 @@ export function DraftWorkspace({ children }: { children: ReactNode }) {
         <div className="composer-actions">
           {error && <p role="alert">{error}</p>}
           <Button type="submit" disabled={!message.trim() || busy}>
-            {busy ? <>Understanding <LoaderCircle className="animate-spin" /></> : <>Draft <ArrowUp /></>}
+            {busy ? <>Drafting <LoaderCircle className="animate-spin" /></> : <>Draft <ArrowUp /></>}
           </Button>
         </div>
       </form>
