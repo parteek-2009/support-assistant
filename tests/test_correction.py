@@ -69,3 +69,45 @@ class Correction(DraftCase):
         self.assertEqual(writes[1]["metadata"]["sources"], ["plan.growth.seats"])
         self.assertNotIn("C-999", str(writes))
         self.assertNotIn("private-source", str(writes))
+
+    def test_second_attempt_is_checked_and_traced_before_policy_filtering(self):
+        second = answer("We will refund $120 to user@example.org.", "C-1", "Card 1", "policy")
+        result = self.attempt(second).json()
+        self.assertNotIn("reply", result)
+        self.assertNotIn("correction", result)
+        self.assertIn("promise", result["failure"]["reason"])
+        self.assertIn("Dollar amount", result["failure"]["reason"])
+        self.assertEqual(self.trace.start_observation.call_args.kwargs["metadata"]["outcome"], "failed")
+        stages = [c.kwargs for c in self.root.start_observation.call_args_list]
+        self.assertIn("[email]", stages[-2]["output"])
+        self.assertNotIn("user@example.org", str(self.trace.mock_calls))
+        self.assertNotEqual(stages[-1]["output"]["amounts"], "pass")
+        self.assertNotEqual(stages[-1]["output"]["promises"], "pass")
+
+    def test_withholding_a_policy_answer_is_not_a_successful_correction(self):
+        for second in (answer("Cheques are accepted.", "C-1", "Card 1", "policy"),
+                       answer("", None, kind="unconfirmed_billing", note="Payment rule is missing.")):
+            with self.subTest(kind=second["kind"]):
+                result = self.attempt(second).json()
+                self.assertNotIn("reply", result)
+                self.assertNotIn("correction", result)
+                self.assertEqual(result["issues"][0]["confidence"], "Not sure")
+                metadata = self.trace.start_observation.call_args.kwargs["metadata"]
+                self.assertEqual(metadata["outcome"], "withheld")
+
+    def test_independent_abstention_keeps_its_private_note_after_two_failures(self):
+        self.kb({"label": "kb", "query": "payment methods"},
+                {"label": "kb", "query": "Growth seats"})
+        hidden = answer("", None, kind="unconfirmed_billing", note="Cheques are not confirmed.")
+        first = answer("First draft.", "C-999", "Card 1", "product", "First note.")
+        last = answer("Second draft.", None, kind="product", note="Unsupported seat claim.")
+        self.responses(terra(hidden, first), terra(hidden, last))
+        result = self.draft("Can I pay by cheque? How many seats does Growth include?").json()
+        payment, seats = result["issues"]
+        self.assertEqual(payment["confidence"], "Not sure")
+        self.assertEqual(payment["private_reason"], "Cheques are not confirmed.")
+        self.assertNotIn("private_reason", seats)
+        self.assertNotIn("First", str(result))
+        self.assertNotIn("reply", result)
+        self.assertEqual(result["failure"]["text"], "Second draft.")
+        self.assertIn("citation", result["failure"]["reason"])

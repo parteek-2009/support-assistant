@@ -63,3 +63,34 @@ class Checks(unittest.TestCase):
         for text in ["Resolution cannot be guaranteed.", "There's no guaranteed date.",
                      "It won't be fixed by Friday."]:
             self.assertIsNone(check([sentence(text)], CARDS, FACTS)["promises"], text)
+
+    def test_price_check_reads_whole_currency_expressions(self):
+        for text in ("USD120", "120 US dollars", "120USD", "$129k", "$.75",
+                     "$129,00", "$129.00.50", "$129xyz", "$129 and USD120"):
+            with self.subTest(text=text):
+                self.assertTrue(check([sentence(text)], CARDS, FACTS)["amounts"])
+        for text in ("USD129", "129 US dollars", "129USD", "USD 129.00", "$129, monthly."):
+            with self.subTest(text=text):
+                self.assertIsNone(check([sentence(text)], CARDS, FACTS)["amounts"])
+        thousands = {"rule": "Enterprise costs $129,000."}
+        self.assertIsNone(check([sentence("$129k")], CARDS, thousands)["amounts"])
+
+    def test_citations_are_per_sentence_not_per_paragraph(self):
+        for text in ("Growth includes five seats. You also get unlimited storage.",
+                     "Five seats! There is no storage limit.",
+                     "Five seats? You also get an upgrade.",
+                     "Growth has five seats.\nUnlimited storage is included."):
+            with self.subTest(text=text):
+                self.assertTrue(check([sentence(text)], CARDS, FACTS)["citations"])
+        for text in ("The cost is $129.00 per month.", "See help.example.org for details.",
+                     "Plans, e.g. Growth, have seat limits."):
+            self.assertIsNone(check([sentence(text)], CARDS, FACTS)["citations"])
+        self.assertIsNone(check([sentence("Five seats."), sentence("A second claim.")],
+                                CARDS, FACTS)["citations"])
+
+    def test_price_check_does_not_approve_partial_or_ambiguous_amounts(self):
+        for text in ("120 U.S. dollars", "$129 000", "USD129 000", "$129.000", "$129,00 USD",
+                     "129 000 dollars", "$129 plus $0.75"):
+            with self.subTest(text=text):
+                self.assertTrue(check([sentence(text)], CARDS, FACTS)["amounts"])
+        self.assertIsNone(check([sentence("129 U.S. dollars per month.")], CARDS, FACTS)["amounts"])

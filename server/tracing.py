@@ -29,8 +29,12 @@ def export(client, data):
         searches = safe.pop("searches", [])
         attempts = data.get("attempts", [])
         if attempts and "message" in attempts[-1]:
-            failed = any(attempts[-1]["checks"].values())
-            safe["outcome"] = "failed" if failed else "corrected" if len(attempts) == 2 else "passed"
+            if any(attempts[-1]["checks"].values()):
+                safe["outcome"] = "failed"
+            elif attempts[-1].get("withheld"):
+                safe["outcome"] = "withheld"
+            else:
+                safe["outcome"] = "corrected" if len(attempts) == 2 else "passed"
         card_ids = {c["id"] for search in searches for c in search["cards"]}
         root = client.start_observation(name="Vesper", input=inputs, output=output, metadata=safe)
         if usage:

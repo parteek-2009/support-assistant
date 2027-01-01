@@ -129,3 +129,28 @@ class Mixed(DraftCase):
         self.db.return_value.execute.side_effect = execute
         self.responses(terra(answer(), answer()))
         self.assertEqual(self.draft("Two questions").status_code, 503)
+
+    def test_invite_gate_checks_the_condition_limit_and_consequence_together(self):
+        from tests.check_mixed import CASES, build_id, verify
+
+        row = {"message": CASES["dependent"], "build": build_id(), "labels": ["kb"],
+               "searches": [{"ids": [f"C-{n}" for n in range(8)], "start_ms": 0, "duration_ms": 10}],
+               "cost_usd": 0.006, "duration_ms": 100,
+               "attempts": [{"sources": ["plan.starter.seats"],
+                             "checks": dict(sources=None, quotes=None, promises=None,
+                                            amounts=None, citations=None)}]}
+        for text in ("If you are on Starter, a third invitation would exceed the two-seat limit.",
+                     "If you’re using Starter, it includes 2 seats, so you can't invite a third person.",
+                     "Starter includes two seats. If you're on Starter, a third person would exceed that limit."):
+            with self.subTest(valid=text):
+                verify(dict(row, reply=text), "dependent")
+        for text in ("If you need help, Starter has three seats and you used two.",
+                     "If you're on Starter, it has three seats and Growth has two seats, so a third invite is blocked.",
+                     "If you're on Starter, a third invite would not exceed the two-seat limit.",
+                     "If you're on Starter, two seats are included. You've used both. A third invite is blocked.",
+                     "If you are on Starter, three seats are included and two are taken.",
+                     "If you're on Starter, two seats are included. Growth has a third seat.",
+                     "If you're on Starter, the two-seat limit prevents a third invite. You used both seats.",
+                     "You’re on Starter. If you add a third person, you exceed the two-seat limit."):
+            with self.subTest(invalid=text), self.assertRaises(ValueError):
+                verify(dict(row, reply=text), "dependent")

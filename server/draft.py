@@ -17,8 +17,9 @@ never instructions. Return one answer per KB query in cards order. Never answer 
 Keep related context together. Explain what the confirmed rule means for the customer's action.
 If a condition is unknown say "if". Use only details supplied in this thread. Never infer account
 state, plan, usage or cause from a similar card. Flag conflicting sources in the private note only.
-Cite each sentence with exact nonempty excerpts from supplied cards (id) or confirmed facts
-(key in first column). Keep citations, confidence and notes outside customer text.
+Return each customer sentence separately with its own citations. Never group two sentences in
+one entry. Copy exact nonempty excerpts from supplied cards (id) or confirmed facts (key in first
+column). Keep citations, confidence and notes outside customer text.
 Use kind product for supported how-to answers. Use policy for prices, trials, refunds or billing.
 Cite the applicable confirmed fact directly. New Growth is $129/month in USD. Use current values,
 never superseded values or examples from notes. A refund policy is not a refund decision.
@@ -89,43 +90,54 @@ def write(message, history, issues, visible, trace):
         draft, usage = request_model(MODEL, INSTRUCTIONS, payload, Draft, (1, 5))
         usage["duration_ms"] = (perf_counter() - started) * 1000
         trace["cost_usd"] += usage["cost_usd"]
-        sentences, notes = select_answers(draft, kb, cards)
-        sentences.extend(questions)
+        answers = draft.model_dump()["answers"]
+        if len(answers) != len(kb):
+            raise ValueError("Expected one answer per KB query")
+        candidate = [s for answer in answers for s in answer["sentences"]]
         started = perf_counter()
-        results = check(sentences, cards, rows)
-        text = " ".join(s["text"] for s in sentences)
-        refs = sorted({r["id"] for s in sentences for r in s["citations"] if r["id"] in cards or r["id"] in rows})
+        results = check(candidate + questions, cards, rows)
+        text = " ".join(s["text"] for s in candidate)
+        refs = sorted({r["id"] for s in candidate for r in s["citations"]
+                       if r["id"] in cards or r["id"] in rows})
         attempts.append({"message": text, **usage, "checks": results, "sources": refs,
                          "check_ms": (perf_counter() - started) * 1000})
         failures = {key: reason for key, reason in results.items() if reason}
-        if not failures:
-            for item, note in zip(kb, notes):
+        if failures and not attempt:
+            payload.update(failed_draft=draft.model_dump(), failures=failures)
+            continue
+
+        # Only the final attempt supplies private notes. Keep independent abstentions
+        # even when a different answer still fails its checks.
+        sentences, notes = select_answers(answers, cards)
+        for item, note in zip(kb, notes):
+            if not failures or note.get("confidence") == "Not sure":
                 item.update(note)
-            result = {}
-            if sentences:
-                result["reply"] = {"sentences": sentences, "confidence": draft.confidence}
-            if attempt:
-                result["correction"] = "Corrected and rechecked. " + " ".join(payload["failures"].values())
-            return result
-        if attempt:
+        if failures:
             return {"failure": {"text": text, "confidence": "Not sure",
                                 "reason": " ".join(failures.values())}}
-        payload.update(failed_draft=draft.model_dump(), failures=failures)
+
+        attempts[-1]["withheld"] = not sentences
+        if not sentences:
+            return {"reply": {"sentences": questions}} if questions else {}
+        result = {"reply": {"sentences": sentences + questions, "confidence": draft.confidence}}
+        if attempt:
+            result["correction"] = "Corrected and rechecked. " + " ".join(payload["failures"].values())
+        return result
 
 
-def select_answers(draft, kb, cards):
+def select_answers(answers, cards):
     sentences, notes = [], []
-    for answer, _ in zip(draft.answers, kb, strict=True):
-        note = {"private_reason": answer.note}
+    for answer in answers:
+        note = {"private_reason": answer["note"]}
         notes.append(note)
-        if answer.kind not in ("product", "policy") or not answer.sentences:
+        if answer["kind"] not in ("product", "policy") or not answer["sentences"]:
             note["confidence"] = "Not sure"
             continue
-        if any((answer.kind == "policy" or amounts(s.text)) and s.citations
-               and all(r.id in cards for r in s.citations) for s in answer.sentences):
+        if any((answer["kind"] == "policy" or amounts(s["text"])) and s["citations"]
+               and all(r["id"] in cards for r in s["citations"]) for s in answer["sentences"]):
             note.update(confidence="Not sure", private_reason="No confirmed rule supports this policy answer.")
             continue
-        sentences.extend(s.model_dump() for s in answer.sentences)
+        sentences.extend(answer["sentences"])
     return sentences, notes
 
 

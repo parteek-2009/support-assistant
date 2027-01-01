@@ -22,6 +22,32 @@ def build_id():
     return digest.hexdigest()
 
 
+def verify_invitation(text):
+    """Check the practice case's explicit claims. Meaning still needs human review."""
+    text = text.replace("’", "'").replace("‑", "-")
+    condition = r"\bif\b[^,;.!?]*\bstarter\b"
+    if not re.search(condition, text):
+        raise ValueError("Starter must be conditional")
+    sentences = re.split(r"[.!?]\s+", text)
+    limit = r"\b(?:two|2)[ -]seats?\b|\bseats? (?:is |of |limit (?:is |of ))(?:two|2)\b"
+    # A limit mentioned for Growth does not establish Starter's limit.
+    clauses = re.split(r"\bgrowth\b|[.!?]\s+", text)
+    if not any("starter" in clause and re.search(limit, clause) for clause in clauses):
+        raise ValueError("Missing Starter two-seat limit")
+    consequence = (r"\b(?:exceed\w*|over|beyond|above|prevent\w*|block\w*|can't|cannot|"
+                   r"won't|unable|not enough|need\w*|require\w*|upgrade\w*|too many|reach\w*)\b")
+    if re.search(r"\b(?:not|never|n't) (?:exceed|prevent|block|require|need|go over)", text):
+        raise ValueError("Contradictory invitation explanation")
+    if not any(re.search(r"\b(?:third|3rd|three|3)\b", s) and re.search(consequence, s)
+               for s in sentences):
+        raise ValueError("Missing consequence for the third invitation")
+    # An 'if' clause sets out a possibility. Do not treat it as an account assertion.
+    assertions = re.sub(r"\bif\b[^,;.!?]*", "", text)
+    if re.search(r"2\s*/\s*2|you(?:'re| are) on|you(?:'ve| have)? (?:already )?used|"
+                 r"your plan is|the cause is|both seats are (?:taken|occupied)", assertions):
+        raise ValueError("Unconfirmed account state")
+
+
 def verify(row, name):
     if row.get("build") != build_id():
         raise ValueError("Different pipeline build")
@@ -40,11 +66,7 @@ def verify(row, name):
         if not all(word in text for word in ("growth", "129", "month")) or "99" in text:
             raise ValueError("Missing current Growth price")
     if name == "dependent":
-        if not all(word in text for word in ("starter", "seat", "if")) or not re.search(
-                r"\b(third|3rd|three|3)\b", text) or not re.search(r"\b(2|two)\b", text):
-            raise ValueError("Missing conditional seat explanation")
-        if re.search(r"2/2|you (are|have) (on|used)|the cause is", text):
-            raise ValueError("Unconfirmed account state")
+        verify_invitation(text)
     if name == "independent" and not re.search(r"\b(7|seven)[ -]days?", text):
         raise ValueError("Missing trial length")
     searches = row["searches"]
