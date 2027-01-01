@@ -58,14 +58,19 @@ def mark():
 class DraftRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=32000)
+    conversation_id: UUID | None = None
 
 
 @app.post("/api/draft")
 def draft(data: DraftRequest, request: Request):
     started = perf_counter()
+    store = request.app.state.messages
+    thread = data.conversation_id
+    history = store.history(thread) if thread else []
     trace = {}
     try:
-        result = generate_reply(data.message, request.app.state.embeddings, trace)
+        result = generate_reply(data.message, request.app.state.embeddings, trace,
+                                thread=thread, history=history)
     finally:
         trace["duration_ms"] = (perf_counter() - started) * 1000
         trace_id = export(request.app.state.tracing, trace)
@@ -73,13 +78,34 @@ def draft(data: DraftRequest, request: Request):
     result["timing"] = messages.timing(trace)
     if "reply" in result and trace["searches"]:
         result["facts"] = cited_facts(result["reply"]["sentences"], confirmed())
-    request.app.state.messages.save(data.message, result, trace_id)
+    store.save(data.message, result, trace_id, thread)
     return result
 
 
 @app.get("/api/messages/{message_id}")
 def get_message(message_id: UUID, request: Request):
     return request.app.state.messages.read(message_id)
+
+
+class ConversationSearch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(max_length=32000)
+
+
+@app.post("/api/conversations/search")
+def conversations(data: ConversationSearch, request: Request):
+    return request.app.state.messages.search(data.query)
+
+
+class Resolution(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    solved: bool
+
+
+@app.put("/api/conversations/{conversation_id}/solved")
+def resolution(conversation_id: UUID, data: Resolution, request: Request):
+    request.app.state.messages.set_solved(conversation_id, data.solved)
+    return data
 
 
 class Comment(BaseModel):

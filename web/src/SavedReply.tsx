@@ -5,9 +5,9 @@ import type { Feedback } from './Review'
 
 export type Saved = { final_text: string; done_at: string; review: Feedback }
 
-export function SavedReply({ final_text, done_at, review, confidence, children }:
-  Saved & { confidence?: string; children: ReactNode }) {
-  const [details, setDetails] = useState(location.search.includes('cite='))
+export function SavedReply({ final_text, done_at, review, confidence, children, showDetails = false }:
+  { final_text: string; done_at: string; review?: Feedback; confidence?: string; children?: ReactNode; showDetails?: boolean }) {
+  const [details, setDetails] = useState(showDetails)
   const [status, setStatus] = useState('Copy')
 
   async function copy() {
@@ -27,14 +27,15 @@ export function SavedReply({ final_text, done_at, review, confidence, children }
       </h3>
       <p className="question">{final_text}</p>
       <div className="saved-actions">
-        <Button variant="ghost" size="sm" aria-expanded={details} onClick={() => setDetails(!details)}>
-          Review details <ChevronDown />
-        </Button>
+        {children && <Button variant="ghost" size="sm" aria-expanded={details} onClick={() => setDetails(!details)}>
+          {review ? 'Review details' : 'Private explanation'} <ChevronDown />
+        </Button>}
         <Button size="sm" aria-live="polite" onClick={copy}>
           {status === 'Copied' ? <Check /> : <Clipboard />}{status}
         </Button>
       </div>
-      {details && (
+      {details && !review && <section className="private-note">{children}</section>}
+      {details && review && (
         <section className="private-note">
           <h3>Original draft
             {confidence && <span className={'confidence ' + confidence}>{confidence}</span>}

@@ -21,6 +21,13 @@ def isolated(db):
     with db.transaction(force_rollback=True):
         if db.execute("SHOW application_name").fetchone()[0] == "vesper-rollback-probe":
             raise RuntimeError("Rollback failed")
+        # Search must never expose real conversations to browser tests.
+        db.execute("""
+            CREATE TEMP TABLE conversations (LIKE public.conversations INCLUDING ALL);
+            CREATE TEMP TABLE messages (LIKE public.messages INCLUDING ALL);
+            CREATE TEMP TABLE feedback (LIKE public.feedback INCLUDING ALL);
+            SET LOCAL search_path = pg_temp;
+        """)
 
         @contextmanager
         def connect():
