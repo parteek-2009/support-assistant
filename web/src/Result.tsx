@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { BookOpen, FileCheck2, LockKeyhole, X } from 'lucide-react'
 import { Review, type Feedback } from './Review'
@@ -29,18 +29,27 @@ export type DraftResult = {
   failure?: { text: string; confidence: 'Not sure'; reason: string }
 }
 
+export function cardsFor(issues: Issue[]) {
+  return issues.flatMap(issue => issue.label === 'kb' ? issue.cards ?? [] : [])
+}
+
+export function sourceFor(ref: Citation, cards: Card[], facts?: DraftResult['facts']) {
+  return {
+    title: facts?.[ref.id] ? 'Confirmed fact · ' + ref.id : ref.id,
+    body: facts?.[ref.id] ?? cards.find(card => card.id === ref.id)?.text ?? ref.quote,
+    quote: ref.quote,
+  }
+}
+
 function Reply({ reply, cards, facts, compact, pastId }: {
   compact: boolean; reply: NonNullable<DraftResult['reply']>; cards: Card[]; facts?: DraftResult['facts']; pastId?: string
 }) {
   const refs = reply.sentences.flatMap(s => s.citations)
-  const [returnPath] = useState(location.pathname)
-  const [evidence, setEvidence] = useState<Citation | null>(() => {
-    if (pastId) return null
-    const index = new URLSearchParams(location.search).get('cite')
-    return index === null ? null : refs[Number(index)] ?? null
-  })
+  const returnPath = useRef(location.pathname)
+  const [evidence, setEvidence] = useState<Citation | null>(null)
   function open(ref: Citation | null) {
-    const path = pastId ? (ref ? '/replies/' + pastId : returnPath) : location.pathname
+    if (ref) returnPath.current = location.pathname
+    const path = pastId && ref ? '/replies/' + pastId : returnPath.current
     history.replaceState(null, '', path + (ref ? '?cite=' + refs.indexOf(ref) : ''))
     setEvidence(ref)
   }
@@ -65,11 +74,7 @@ function Reply({ reply, cards, facts, compact, pastId }: {
           })}{' '}
         </span>
       ))}</p>
-      {evidence && (
-        <Source title={facts?.[evidence.id] ? 'Confirmed fact · ' + evidence.id : evidence.id}
-          body={facts?.[evidence.id] ?? cards.find(card => card.id === evidence.id)?.text ?? evidence.quote}
-          quote={evidence.quote} close={() => open(null)} />
-      )}
+      {evidence && <Source {...sourceFor(evidence, cards, facts)} close={() => open(null)} />}
     </>
   )
 }
@@ -110,7 +115,7 @@ export function PastResult({ turn, latest }: { turn: PastTurn; latest: boolean }
         {turn.correction || issues.some(issue => issue.private_reason) ? notes : null}
       </SavedReply>
     }
-    const cards = issues.flatMap(issue => issue.label === 'kb' ? issue.cards ?? [] : [])
+    const cards = cardsFor(issues)
     return <SavedReply final_text={final_text} done_at={done_at}
       review={review} confidence={reply?.confidence}>
       {reply && <Reply pastId={turn.id} reply={reply} cards={cards} facts={facts} compact={false} />}
@@ -126,7 +131,7 @@ export function PastResult({ turn, latest }: { turn: PastTurn; latest: boolean }
 export function Result({ id, review, issues, reply, correction, failure, facts, timing, final_text, done_at, onSaved }:
   DraftResult & { onSaved: (saved: Saved) => void }) {
   const [show, setShow] = useState(false)
-  const cards = issues.flatMap(issue => issue.label === 'kb' ? issue.cards : [])
+  const cards = cardsFor(issues)
   const sources = cards.length > 0 && <Sources cards={cards} issues={issues} reply={reply} timing={timing} />
   const mixed = issues.length > 1
   const notes = <Notes issues={issues} failure={failure} correction={correction} />
@@ -158,7 +163,8 @@ export function Result({ id, review, issues, reply, correction, failure, facts, 
           )}
         </div>
         {reply && final_text && done_at && review && (
-          <SavedReply final_text={final_text} done_at={done_at} review={review} confidence={reply.confidence}>
+          <SavedReply final_text={final_text} done_at={done_at} review={review} confidence={reply.confidence}
+            showDetails={location.pathname === '/replies/' + id && location.search.includes('cite=')}>
             <Reply reply={reply} cards={cards} facts={facts} compact={false} />
             {notes}
           </SavedReply>

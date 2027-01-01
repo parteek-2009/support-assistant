@@ -5,9 +5,9 @@ import type { Feedback } from './Review'
 
 export type Saved = { final_text: string; done_at: string; review: Feedback }
 
-export function SavedReply({ final_text, done_at, review, confidence, children }:
-  { final_text: string; done_at: string; review?: Feedback; confidence?: string; children?: ReactNode }) {
-  const [details, setDetails] = useState(!!review && location.search.includes('cite='))
+export function SavedReply({ final_text, done_at, review, confidence, children, showDetails = false }:
+  { final_text: string; done_at: string; review?: Feedback; confidence?: string; children?: ReactNode; showDetails?: boolean }) {
+  const [details, setDetails] = useState(showDetails)
   const [status, setStatus] = useState('Copy')
 
   async function copy() {

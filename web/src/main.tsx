@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { DraftWorkspace } from './Workspace'
 import { History, type Active } from './History'
@@ -42,6 +42,7 @@ function Workspace() {
   const [drawer, openDrawer] = useState(false)
   const [failed, setFailed] = useState(false)
   const [current, setCurrent] = useState<Active>(null)
+  const [revision, refreshHistory] = useReducer((value: number) => value + 1, 0)
   const [visit, setVisit] = useState(0)
   const search = useRef<HTMLInputElement>(null)
   function navigate(id?: string) {
@@ -118,7 +119,7 @@ function Workspace() {
               </Button>
             </Tip>
           </div>
-          <History current={current} navigate={navigate} input={search} />
+          <History current={current} revision={revision} navigate={navigate} input={search} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="user">
@@ -137,7 +138,7 @@ function Workspace() {
       </aside>
 
       <main className={'workspace' + (current ? ' in-chat' : '')}>
-        <DraftWorkspace key={visit} onCurrent={setCurrent} menu={
+        <DraftWorkspace key={visit} onCurrent={setCurrent} refreshHistory={refreshHistory} menu={
           <Button className="mobile-nav" size="icon-sm" variant="ghost"
             aria-label="Open sidebar" onClick={() => openDrawer(true)}><Menu /></Button>
         }>

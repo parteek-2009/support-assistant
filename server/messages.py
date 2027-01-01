@@ -215,7 +215,9 @@ def read(db, message_id):
     row = db.execute("""
         SELECT q.text, m.questions, m.citations, m.attempts, m.final_text, m.private_note, m.text,
                m.duration_ms, m.cost_usd, m.done_at, m.conversation_id, c.title, q.created_at,
-               m.turn_number, c.solved
+               m.turn_number, c.solved,
+               (SELECT id FROM messages WHERE conversation_id = m.conversation_id
+                AND role = 'assistant' ORDER BY turn_number DESC LIMIT 1)
         FROM messages m JOIN messages q ON q.conversation_id = m.conversation_id
                                        AND q.turn_number = m.turn_number
         JOIN conversations c ON c.id = m.conversation_id
@@ -224,10 +226,10 @@ def read(db, message_id):
     if not row:
         raise HTTPException(404, "Message unavailable.")
     (question, issues, sentences, attempts, final, note, original, duration, cost,
-     saved_at, conversation, title, created, turn, solved) = row
+     saved_at, conversation, title, created, turn, solved, latest_id) = row
     result = {"id": str(message_id), "conversation_id": str(conversation), "message": question, "issues": issues,
               "title": title, "created_at": created, "turn_number": turn, "solved": solved,
-              "final_text": final, "done_at": saved_at}
+              "latest_id": str(latest_id), "final_text": final, "done_at": saved_at}
     result["timing"] = {"stages": attempts[0]["stages"], "duration_ms": duration, "cost_usd": cost}
     if sentences or note:
         result["review"] = review(db, message_id)

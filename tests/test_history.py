@@ -224,6 +224,29 @@ class Conversations(BrowserCase):
         self.page.reload()
         expect(self.page.get_by_text("Growth has five seats.").first).to_be_visible()
 
+    def test_delayed_save_refreshes_the_current_search_without_replacing_the_open_turn(self):
+        self.growth()
+        self.button("Thumbs up").click()
+        self.button("Done").click()
+        original = self.page.url
+        self.luna({"label": "account"})
+        self.post.side_effect = None
+        held = []
+        self.page.route("**/api/draft", held.append)
+        self.page.get_by_label("Follow-up message").fill("Late investigation")
+        with self.page.expect_request("**/api/draft"):
+            self.button("Draft").click()
+        self.button("New conversation").click()
+        self.button(self.marker).click()
+        expect(self.button("Copy")).to_be_visible()
+        self.page.get_by_role("searchbox").fill("Late investigation")
+        expect(self.page.get_by_text("No matching conversations")).to_be_visible()
+        self.serve(held.pop())
+        expect(self.button(self.marker)).to_be_visible()
+        self.assertEqual(self.page.url, original)
+        self.button(self.marker).click()
+        expect(self.page.locator(".customer-turn p").last).to_have_text("Late investigation")
+
     def test_last_saved_review_links_stay_on_that_reply_after_a_private_follow_up(self):
         self.growth()
         original = self.page.url
@@ -243,7 +266,54 @@ class Conversations(BrowserCase):
         self.button("Close source").click()
         self.assertEqual(self.page.url, current)
         self.assertTrue(citation.startswith(original + "?cite="))
+        # Keep the saved review expanded while another private turn arrives.
+        self.page.get_by_label("Follow-up message").fill("Check yesterday too")
+        self.button("Draft").click()
+        expect(self.page.locator(".customer-turn p").last).to_have_text("Check yesterday too")
+        latest = self.page.url
+        self.assertNotEqual(latest, current)
+        self.page.get_by_label("Show evidence for C-1", exact=True).click()
+        self.button("Close source").click()
+        self.assertEqual(self.page.url, latest)
+        self.page.reload()
+        expect(self.page.locator(".customer-turn p").last).to_have_text("Check yesterday too")
         self.page.goto(citation)
         expect(self.page.locator("mark")).to_have_text("5 seats")
+        self.button("Close source").click()
+        expect(self.button(self.marker)).to_have_attribute("aria-current", "true")
         self.page.goto(current)
         expect(self.page.get_by_label("Follow-up message")).to_be_visible()
+
+    def test_older_citation_opens_its_source_and_the_complete_conversation(self):
+        self.growth()
+        first = self.page.url
+        self.button("Thumbs up").click()
+        self.button("Done").click()
+        self.button("Review details").click()
+        self.page.get_by_label("Show evidence for C-1", exact=True).click()
+        citation = self.page.url
+        self.button("Close source").click()
+        self.kb({"label": "kb", "query": "Growth price"})
+        self.responses(terra(answer()))
+        self.page.get_by_label("Follow-up message").fill("Second question")
+        self.button("Draft").click()
+        self.button("Thumbs up").click()
+        self.button("Done").click()
+        expect(self.button("Copy")).to_have_count(2)
+        newest = self.page.url
+
+        self.page.goto(citation)
+        expect(self.page.locator("mark")).to_have_text("5 seats")
+        self.button("Close source").click()
+        expect(self.button("Copy")).to_have_count(2)
+        self.assertEqual(self.page.url, newest)
+        self.page.goto(first)
+        expect(self.page.locator(".customer-turn p").last).to_have_text("Second question")
+        self.luna({"label": "account"})
+        self.post.side_effect = None
+        self.page.get_by_label("Follow-up message").fill("Third question")
+        self.button("Draft").click()
+        expect(self.page.locator(".customer-turn p")).to_have_text(
+            [self.marker, "Second question", "Third question"])
+        history = json.loads(self.post.call_args.kwargs["json"]["input"])["history"]
+        self.assertEqual([t["question"] for t in history], [self.marker, "Second question"])

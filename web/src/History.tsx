@@ -3,10 +3,11 @@ import { CircleCheck, MessageSquare, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 type Summary = { id: string; message_id: string; title: string; solved: boolean }
-export type Active = Pick<Summary, 'message_id' | 'solved'> | null
+export type Active = Pick<Summary, 'id' | 'message_id'> | null
 
-export function History({ current, navigate, input }: {
+export function History({ current, revision, navigate, input }: {
   current: Active
+  revision: number
   navigate: (id?: string) => void
   input: RefObject<HTMLInputElement | null>
 }) {
@@ -38,7 +39,7 @@ export function History({ current, navigate, input }: {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [query, current])
+  }, [query, revision])
 
   return (
     <>
@@ -55,8 +56,8 @@ export function History({ current, navigate, input }: {
       <h2>{query.trim() ? 'Search results' : 'Recent'}</h2>
       <div className="recent">
         {error ? <p role="alert">Could not load conversations.</p> : rows?.map(row => (
-          <button key={row.id} className={row.message_id === current?.message_id ? 'current' : ''}
-            aria-current={row.message_id === current?.message_id || undefined}
+          <button key={row.id} className={row.id === current?.id ? 'current' : ''}
+            aria-current={row.id === current?.id || undefined}
             title={row.title} onClick={() => navigate(row.message_id)}>
             {row.solved ? <CircleCheck aria-label="Solved" /> : <MessageSquare />}
             <span>{row.title}</span>

@@ -2,10 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import { ArrowUp, Check, CircleCheck, LoaderCircle, PencilLine } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { PastResult, Result, type DraftResult, type PastTurn } from './Result'
+import { cardsFor, PastResult, Result, sourceFor, type DraftResult, type PastTurn } from './Result'
+import { Source } from './Sources'
 import type { Active } from './History'
 
 type Turn = DraftResult & PastTurn & { conversation_id: string; title: string; solved: boolean }
+
+async function readTurn(id: string): Promise<Turn & { previous: PastTurn[]; latest_id: string }> {
+  const response = await fetch('/api/messages/' + encodeURIComponent(id))
+  if (response.redirected || response.status === 401) window.location.replace('/login')
+  if (!response.ok) throw new Error()
+  return response.json()
+}
 
 function Customer({ turn, children }: { turn: PastTurn; children?: ReactNode }) {
   return (
@@ -22,12 +30,13 @@ function Customer({ turn, children }: { turn: PastTurn; children?: ReactNode }) 
   )
 }
 
-export function DraftWorkspace({ children, menu, onCurrent }: {
-  children: ReactNode; menu: ReactNode; onCurrent: (active: Active) => void
+export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
+  children: ReactNode; menu: ReactNode; onCurrent: (active: Active) => void; refreshHistory: () => void
 }) {
   const [message, setMessage] = useState('')
   const [result, setResult] = useState<Turn | null>(null)
   const [previous, setPrevious] = useState<PastTurn[]>([])
+  const [linkedSource, setLinkedSource] = useState<ReturnType<typeof sourceFor> | null>(null)
   const currentTurn = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [resolving, setResolving] = useState(false)
@@ -36,17 +45,18 @@ export function DraftWorkspace({ children, menu, onCurrent }: {
   const [opening, setOpening] = useState(location.pathname.startsWith('/replies/'))
 
   const messageId = result?.id
+  const conversationId = result?.conversation_id
   const solved = result?.solved
   // Navigation remounts this workspace. Only a displayed turn may change the URL.
   useLayoutEffect(() => {
-    if (messageId && location.pathname !== '/replies/' + messageId) {
+    if (messageId && !linkedSource && location.pathname !== '/replies/' + messageId) {
       history.replaceState(null, '', '/replies/' + messageId)
     }
     currentTurn.current?.scrollIntoView({ block: 'start' })
-  }, [messageId])
+  }, [messageId, linkedSource])
   useEffect(() => {
-    onCurrent(messageId ? { message_id: messageId, solved: !!solved } : null)
-  }, [messageId, solved, onCurrent])
+    onCurrent(conversationId && messageId ? { id: conversationId, message_id: messageId } : null)
+  }, [conversationId, messageId, onCurrent])
 
   async function changeStatus() {
     if (!result || busy || resolving) return
@@ -60,6 +70,7 @@ export function DraftWorkspace({ children, menu, onCurrent }: {
       if (response.redirected || response.status === 401) return window.location.replace('/login')
       if (!response.ok) throw new Error()
       const data = await response.json()
+      refreshHistory()
       setResult(turn => turn?.id === result.id ? { ...turn, solved: data.solved } : turn)
     } catch {
       setStatusError(true)
@@ -71,10 +82,12 @@ export function DraftWorkspace({ children, menu, onCurrent }: {
   useEffect(() => {
     if (!opening) return
     const id = location.pathname.split('/')[2]
-    fetch('/api/messages/' + encodeURIComponent(id)).then(async response => {
-      if (response.redirected) return window.location.replace('/login')
-      if (!response.ok) throw new Error()
-      const { previous, ...saved } = await response.json()
+    const index = new URLSearchParams(location.search).get('cite')
+    readTurn(id).then(async target => {
+      // A citation points to a specific reply. The composer always continues the latest turn.
+      const { previous, ...saved } = target.latest_id === target.id ? target : await readTurn(target.latest_id)
+      const ref = index === null ? null : target.reply?.sentences.flatMap(s => s.citations)[Number(index)]
+      if (ref) setLinkedSource(sourceFor(ref, cardsFor(target.issues), target.facts))
       setPrevious(previous)
       setResult(saved)
     }).catch(() => setError('Could not open this reply.')).finally(() => setOpening(false))
@@ -103,6 +116,8 @@ export function DraftWorkspace({ children, menu, onCurrent }: {
         return
       }
       const draft = await response.json()
+      // A save can outlive this visit. Refresh the sidebar, but keep the turn local.
+      refreshHistory()
       if (result) setPrevious(past => [...past, result])
       setMessage('')
       setResult(draft)
@@ -153,6 +168,10 @@ export function DraftWorkspace({ children, menu, onCurrent }: {
   return (
     <>
       {header}
+      {linkedSource && <Source {...linkedSource} close={() => {
+        history.replaceState(null, '', '/replies/' + result.id)
+        setLinkedSource(null)
+      }} />}
       {statusError && <p role="alert">Could not change the solved status. Please try again.</p>}
       <div className="results enter">
         <div className="timeline">
