@@ -29,14 +29,19 @@ export type DraftResult = {
   failure?: { text: string; confidence: 'Not sure'; reason: string }
 }
 
-function Reply({ reply, cards, facts, compact }: { compact: boolean; reply: NonNullable<DraftResult['reply']>; cards: Card[]; facts?: DraftResult['facts'] }) {
+function Reply({ reply, cards, facts, compact, pastId }: {
+  compact: boolean; reply: NonNullable<DraftResult['reply']>; cards: Card[]; facts?: DraftResult['facts']; pastId?: string
+}) {
   const refs = reply.sentences.flatMap(s => s.citations)
+  const [returnPath] = useState(location.pathname)
   const [evidence, setEvidence] = useState<Citation | null>(() => {
+    if (pastId) return null
     const index = new URLSearchParams(location.search).get('cite')
     return index === null ? null : refs[Number(index)] ?? null
   })
   function open(ref: Citation | null) {
-    history.replaceState(null, '', location.pathname + (ref ? '?cite=' + refs.indexOf(ref) : ''))
+    const path = pastId ? (ref ? '/replies/' + pastId : returnPath) : location.pathname
+    history.replaceState(null, '', path + (ref ? '?cite=' + refs.indexOf(ref) : ''))
     setEvidence(ref)
   }
   return (
@@ -69,13 +74,11 @@ function Reply({ reply, cards, facts, compact }: { compact: boolean; reply: NonN
   )
 }
 
-export function Result({ id, review, issues, reply, correction, failure, facts, timing, final_text, done_at, onSaved }:
-  DraftResult & { onSaved: (saved: Saved) => void }) {
-  const [show, setShow] = useState(false)
-  const cards = issues.flatMap(issue => issue.label === 'kb' ? issue.cards : [])
-  const sources = cards.length > 0 && <Sources cards={cards} issues={issues} reply={reply} timing={timing} />
+export type PastTurn = Omit<DraftResult, 'timing'> & { message: string; created_at: string }
+
+function Notes({ issues, failure, correction }: Pick<DraftResult, 'issues' | 'failure' | 'correction'>) {
   const mixed = issues.length > 1
-  const notes = <>
+  return <>
     {failure && (
       <div className="failed-draft" role="alert">
         <div className="draft-head">
@@ -96,6 +99,37 @@ export function Result({ id, review, issues, reply, correction, failure, facts, 
       </p>
     ))}
   </>
+}
+
+export function PastResult({ turn, latest }: { turn: PastTurn; latest: boolean }) {
+  const { final_text, done_at, reply, review, issues, facts } = turn
+  const notes = <Notes {...turn} />
+  if (final_text && done_at) {
+    if (!latest) {
+      return <SavedReply final_text={final_text} done_at={done_at}>
+        {turn.correction || issues.some(issue => issue.private_reason) ? notes : null}
+      </SavedReply>
+    }
+    const cards = issues.flatMap(issue => issue.label === 'kb' ? issue.cards ?? [] : [])
+    return <SavedReply final_text={final_text} done_at={done_at}
+      review={review} confidence={reply?.confidence}>
+      {reply && <Reply pastId={turn.id} reply={reply} cards={cards} facts={facts} compact={false} />}
+      {notes}
+    </SavedReply>
+  }
+  return <section className="private-note">
+    <h3><LockKeyhole size={15} /> Private note</h3>
+    {notes}
+  </section>
+}
+
+export function Result({ id, review, issues, reply, correction, failure, facts, timing, final_text, done_at, onSaved }:
+  DraftResult & { onSaved: (saved: Saved) => void }) {
+  const [show, setShow] = useState(false)
+  const cards = issues.flatMap(issue => issue.label === 'kb' ? issue.cards : [])
+  const sources = cards.length > 0 && <Sources cards={cards} issues={issues} reply={reply} timing={timing} />
+  const mixed = issues.length > 1
+  const notes = <Notes issues={issues} failure={failure} correction={correction} />
   return (
     <>
       <div className="issue-list" aria-live="polite">

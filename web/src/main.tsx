@@ -1,7 +1,8 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { DraftWorkspace } from './Workspace'
+import { History, type Active } from './History'
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import {
@@ -40,6 +41,31 @@ function Workspace() {
   const [collapsed, collapse] = useState(false)
   const [drawer, openDrawer] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [current, setCurrent] = useState<Active>(null)
+  const [visit, setVisit] = useState(0)
+  const search = useRef<HTMLInputElement>(null)
+  function navigate(id?: string) {
+    openDrawer(false)
+    if (id && id === current?.message_id) return
+    history.replaceState(null, '', id ? '/replies/' + id : '/')
+    setVisit(value => value + 1)
+  }
+  function find() {
+    collapse(false)
+    if (window.innerWidth <= 800) openDrawer(true)
+    requestAnimationFrame(() => search.current?.focus())
+  }
+  useEffect(() => {
+    function shortcuts(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        find()
+      }
+      if (event.key === 'Escape') openDrawer(false)
+    }
+    document.addEventListener('keydown', shortcuts)
+    return () => document.removeEventListener('keydown', shortcuts)
+  }, [])
   async function logout() {
     const response = await fetch('/logout', { method: 'POST' }).catch(() => null)
     if (response?.status === 204) window.location.replace('/login')
@@ -53,6 +79,14 @@ function Workspace() {
         <nav className="rail" aria-label="Shortcuts">
           <div className="dock">
             <img className="brand" alt="Larkline" src="/mark.svg" />
+            <Tip label="Home">
+              <button aria-label="Home" className={!current ? 'selected' : ''} onClick={() => navigate()}>
+                <House />
+              </button>
+            </Tip>
+            <Tip label="Search conversations">
+              <button aria-label="Search conversations" onClick={find}><Search /></button>
+            </Tip>
           </div>
           {collapsed && (
             <Tip label="Expand sidebar">
@@ -84,6 +118,7 @@ function Workspace() {
               </Button>
             </Tip>
           </div>
+          <History current={current} navigate={navigate} input={search} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="user">
@@ -101,20 +136,11 @@ function Workspace() {
         </div>
       </aside>
 
-      <main className="workspace">
-        <header className="chat-top">
-          <Button
-            className="mobile-nav"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Open sidebar"
-            onClick={() => openDrawer(true)}
-          >
-            <Menu />
-          </Button>
-          <strong>Vesper</strong>
-        </header>
-        <DraftWorkspace>
+      <main className={'workspace' + (current ? ' in-chat' : '')}>
+        <DraftWorkspace key={visit} onCurrent={setCurrent} menu={
+          <Button className="mobile-nav" size="icon-sm" variant="ghost"
+            aria-label="Open sidebar" onClick={() => openDrawer(true)}><Menu /></Button>
+        }>
           <Greeting />
         </DraftWorkspace>
         {failed && <p role="alert">Could not log out. Please try again.</p>}
