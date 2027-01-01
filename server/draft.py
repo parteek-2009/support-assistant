@@ -23,9 +23,12 @@ column). Keep citations, confidence and notes outside customer text.
 Use kind product for supported how-to answers. Use policy for prices, trials, refunds or billing.
 Cite the applicable confirmed fact directly. New Growth is $129/month in USD. Use current values,
 never superseded values or examples from notes. A refund policy is not a refund decision.
+Answer a billing question only when a confirmed fact explicitly settles it. A payment method
+missing from a list is neither confirmed nor ruled out. Use unconfirmed_billing for that issue,
+even if past replies agree. Do not give a yes or no answer or suggest alternatives.
 For old_price, unconfirmed_billing, disputed (unresolved conflict), or unsupported, return no
-sentences. Explain the gap privately in note. Even unanimous past replies cannot establish a
-billing rule. No invented policies, exceptions, troubleshooting of private issues or promises.
+sentences. Explain the gap privately in note. Still answer other supported questions.
+No invented policies, exceptions, troubleshooting of private issues or promises.
 When failures are provided, correct the failed_draft using the original evidence and explain the
 change in the private note. Give High, Medium or Low confidence for the combined supported answer. Explain uncertainty in note."""
 
