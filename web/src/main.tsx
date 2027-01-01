@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
-import { Textarea } from '@/components/ui/textarea'
+import { DraftWorkspace } from './Workspace'
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,21 +33,6 @@ export function Tip({ label, children }: { label: string; children: ReactNode })
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent sideOffset={6}>{label}</TooltipContent>
     </Tooltip>
-  )
-}
-
-function Composer() {
-  return (
-    <div className="composer-wrap">
-      <div className="composer">
-        <Textarea
-          id="customer-input"
-          aria-label="Customer message"
-          placeholder="Paste the customer’s message here…"
-          autoComplete="off"
-        />
-      </div>
-    </div>
   )
 }
 
@@ -129,11 +114,10 @@ function Workspace() {
           </Button>
           <strong>Vesper</strong>
         </header>
-        <div className="welcome enter">
+        <DraftWorkspace>
           <Greeting />
-          <Composer />
-          {failed && <p role="alert">Could not log out. Please try again.</p>}
-        </div>
+        </DraftWorkspace>
+        {failed && <p role="alert">Could not log out. Please try again.</p>}
       </main>
     </div>
   )

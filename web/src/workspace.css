@@ -396,3 +396,143 @@
     margin-top: 6px;
   }
 }
+
+.composer-actions {
+  margin-top: 16px;
+}
+.composer-actions button {
+  margin-left: auto;
+  border-radius: 10px;
+  padding-inline: 16px;
+}
+.composer-actions [role="alert"] {
+  color: #9b3031;
+}
+.results {
+  width: min(90%, 800px);
+  margin: clamp(20px, 6vh, 64px) auto;
+  overflow-wrap: anywhere;
+}
+.results p {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  font-size: 15px;
+}
+.customer-turn, .private-note, .question {
+  border-radius: 16px;
+  padding: 20px 22px;
+  border: 1px solid #31366010;
+}
+.customer-turn {
+  background: #e5e5f2;
+}
+.customer-turn p, .question p, .private-note p {
+  margin-top: 10px;
+}
+.issue-list, .issue {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.issue-list {
+  margin-top: 24px;
+}
+.question {
+  background: white;
+  box-shadow: 0 6px 20px #191a3010;
+}
+.private-note {
+  background: #f0f3f8;
+  border-color: #d8dfeb;
+}
+.private-note h3 {
+  color: #506381;
+}
+.issue-labels {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.issue-labels span {
+  padding: 4px 10px;
+  background: #e1e4f5;
+  color: #454b79;
+  font-weight: 550;
+  border-radius: 8px;
+}
+.issue-labels .unsure {
+  background: #fae7e8;
+  color: #8a363f;
+}
+.retrieved {
+  padding: 20px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fcfdffeb, #ebeff9e6);
+  border: 1px solid #ffffffc9;
+  box-shadow: 0 8px 28px #2428430d;
+}
+.retrieved h3, .retrieved h4 {
+  margin-bottom: 12px;
+}
+.retrieved summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 10px;
+  padding: 13px 0;
+}
+.retrieved summary span {
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: #e4e8f2;
+  color: #505a78;
+  font-size: 12px;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.retrieved details + details {
+  border-top: 1px solid #c7ccdd80;
+}
+.retrieved details:not([open]) strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.retrieved summary svg {
+  margin-left: auto;
+}
+.retrieved details[open] svg {
+  transform: rotate(180deg);
+}
+.retrieved p {
+  color: #434c62;
+  padding-bottom: 14px;
+  font-size: 14px;
+}
+@media (min-width: 1101px) {
+  .results:has(.retrieved) {
+    display: grid;
+    width: min(93%, 1200px);
+    grid-template-columns: minmax(0, 1fr) 38%;
+    grid-template-rows: auto 1fr;
+    gap: 0 24px;
+    align-items: start;
+    align-content: start;
+  }
+  .retrieved {
+    grid-area: 1 / 2 / 3;
+  }
+  .issue-list .show-sources {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .retrieved {
+    margin-top: 18px;
+  }
+  .retrieved:not(.open) {
+    display: none;
+  }
+}
