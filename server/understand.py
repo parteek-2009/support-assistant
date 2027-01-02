@@ -87,7 +87,7 @@ def thread_history(thread, history):
              for turn in history if thread and turn["thread"] == thread]
 
 
-def request_model(model, instructions, payload, schema, rates):
+def request_model(model, instructions, payload, schema, rates, usage):
     response = httpx.post(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
@@ -99,23 +99,26 @@ def request_model(model, instructions, payload, schema, rates):
     )
     response.raise_for_status()
     result = response.json()
+    # Record billed usage before validation. A manual retry accumulates on this same step.
+    inputs, outputs = result["usage"]["input_tokens"], result["usage"]["output_tokens"]
+    if any(type(n) is not int or n < 0 for n in (inputs, outputs)):
+        raise ValueError("Invalid usage")
+    usage["input_tokens"] = usage.get("input_tokens", 0) + inputs
+    usage["output_tokens"] = usage.get("output_tokens", 0) + outputs
+    usage["cost_usd"] = (usage["input_tokens"] * rates[0] + usage["output_tokens"] * rates[1]) / 1_000_000
     parts = [part["text"] for entry in result["output"] if entry["type"] == "message"
              for part in entry["content"] if part["type"] == "output_text"]
     if result["status"] != "completed" or len(parts) != 1:
         raise ValueError("Incomplete model result")
-    parsed = schema.model_validate_json(parts[0], strict=True)
-    usage = result["usage"]
-    inputs, outputs = usage["input_tokens"], usage["output_tokens"]
-    if any(type(n) is not int or n < 0 for n in (inputs, outputs)):
-        raise ValueError("Invalid usage")
-    cost = (inputs * rates[0] + outputs * rates[1]) / 1_000_000
-    return parsed, {"input_tokens": inputs, "output_tokens": outputs, "cost_usd": cost}
+    return schema.model_validate_json(parts[0], strict=True)
 
 
-def understand(message, *, thread=None, history=()):
+def understand(message, *, thread=None, history=(), usage=None):
+    if usage is None:
+        usage = {}
     payload = {"message": message, "history": thread_history(thread, history)}
-    parsed, usage = request_model(MODEL, INSTRUCTIONS, payload, Understanding,
-                                  (INPUT_PER_MILLION, OUTPUT_PER_MILLION))
+    parsed = request_model(MODEL, INSTRUCTIONS, payload, Understanding,
+                           (INPUT_PER_MILLION, OUTPUT_PER_MILLION), usage)
     if not parsed.issues:
         raise ValueError("Empty model result")
     return [item.route() for item in parsed.issues], usage

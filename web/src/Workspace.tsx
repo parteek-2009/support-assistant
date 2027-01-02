@@ -1,12 +1,36 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, Check, CircleCheck, LoaderCircle, PencilLine } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cardsFor, PastResult, Result, sourceFor, type DraftResult, type PastTurn } from './Result'
-import { Source } from './Sources'
+import { LiveSources, Source } from './Sources'
+import { Details, Progress, readProgress, type Update } from './Progress'
 import type { Active } from './History'
+import { Activity } from './Activity'
+import { reviews } from './Review'
 
-type Turn = DraftResult & PastTurn & { conversation_id: string; title: string; solved: boolean }
+const questions = new Map<string, string>()
+type Pending = Update & { requestId: string; started: number }
+const pending = new Map<string, Pending>()
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function publish(path: string, value?: Pending) {
+  if (value) pending.set(path, value)
+  else pending.delete(path)
+  listeners.forEach(listener => listener())
+}
+window.addEventListener('beforeunload', event => {
+  if (!questions.size && !reviews.size && !pending.size) return
+  event.preventDefault()
+  event.returnValue = true
+})
+
+type Turn = DraftResult & PastTurn & {
+  conversation_id: string; title: string; solved: boolean; tracking_missing?: boolean
+}
 
 async function readTurn(id: string): Promise<Turn & { previous: PastTurn[]; latest_id: string }> {
   const response = await fetch('/api/messages/' + encodeURIComponent(id))
@@ -33,7 +57,7 @@ function Customer({ turn, children }: { turn: PastTurn; children?: ReactNode }) 
 export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
   children: ReactNode; menu: ReactNode; onCurrent: (active: Active) => void; refreshHistory: () => void
 }) {
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(() => questions.get(location.pathname) ?? '')
   const [result, setResult] = useState<Turn | null>(null)
   const [previous, setPrevious] = useState<PastTurn[]>([])
   const [linkedSource, setLinkedSource] = useState<ReturnType<typeof sourceFor> | null>(null)
@@ -45,6 +69,28 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
   const [opening, setOpening] = useState(location.pathname.startsWith('/replies/'))
 
   const messageId = result?.id
+  const started = useRef<number | null>(null)
+  const path = messageId ? '/replies/' + messageId : '/'
+  const active = useSyncExternalStore(subscribe, () => pending.get(path))
+  const progress: Update = active ?? {}
+  useLayoutEffect(() => {
+    if (!messageId || started.current == null) return
+    const start = started.current
+    started.current = null
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const milliseconds = Math.round(performance.now() - start)
+      setResult(turn => turn?.id === messageId ?
+        { ...turn, timing: { ...turn.timing, wait_ms: milliseconds } } : turn)
+      void fetch('/api/messages/' + messageId + '/wait', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ milliseconds }), keepalive: true,
+      }).then(async response => {
+        if (response.ok && (await response.json()).tracking_missing) {
+          setResult(turn => turn?.id === messageId ? { ...turn, tracking_missing: true } : turn)
+        }
+      }).catch(() => {})
+    }))
+  }, [messageId])
   const conversationId = result?.conversation_id
   const solved = result?.solved
   // Navigation remounts this workspace. Only a displayed turn may change the URL.
@@ -89,20 +135,28 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
       const ref = index === null ? null : target.reply?.sentences.flatMap(s => s.citations)[Number(index)]
       if (ref) setLinkedSource(sourceFor(ref, cardsFor(target.issues), target.facts))
       setPrevious(previous)
+      setMessage(questions.get('/replies/' + saved.id) ?? '')
       setResult(saved)
     }).catch(() => setError('Could not open this reply.')).finally(() => setOpening(false))
   }, [opening])
 
-  async function draft(event: FormEvent) {
-    event.preventDefault()
+  async function draft(event?: FormEvent) {
+    event?.preventDefault()
     if (!message.trim() || busy || resolving) return
+    if (event && pending.has(path)) return
+    const run = active ?? { started: performance.now(), requestId: crypto.randomUUID() }
+    function update(change: Update) {
+      publish(path, { ...run, ...pending.get(path), ...change })
+    }
+    update({ failed: undefined, detail: undefined })
     setBusy(true)
     setError('')
     try {
       const response = await fetch('/api/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, conversation_id: result?.conversation_id }),
+        body: JSON.stringify({ message, conversation_id: result?.conversation_id, live: true,
+          request_id: run.requestId, resume: !!active?.stage }),
       })
       if (response.redirected || response.status === 401) {
         window.location.replace('/login')
@@ -110,19 +164,29 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
       }
       if (!response.ok) {
         const error = await response.json().catch(() => null)
+        if (error?.detail !== 'Message storage unavailable.' && response.status >= 500) throw new Error()
+        publish(path)
+        if (response.status === 409) {
+          setError('This draft could not be recovered. Your question is here. Check Recent before starting again.')
+          return
+        }
         setError(error?.detail === 'Unable to write the reply.' ? error.detail :
           error?.detail === 'Message storage unavailable.' ? 'Could not save this draft. Your message is still here.' :
           response.status === 503 ? 'Full search is unavailable.' : 'Unable to understand the message.')
         return
       }
-      const draft = await response.json()
+      const draft = await readProgress<Turn>(response, update)
+      if (!draft) return
+      started.current = run.started
+      publish(path)
       // A save can outlive this visit. Refresh the sidebar, but keep the turn local.
       refreshHistory()
       if (result) setPrevious(past => [...past, result])
+      if (questions.get(path) === message) questions.delete(path)
       setMessage('')
       setResult(draft)
     } catch {
-      setError('Could not reach Vesper. Your message is still here.')
+      update({ failed: 'Host', detail: 'Could not reach Vesper. Your message is still here.' })
     } finally {
       setBusy(false)
     }
@@ -142,6 +206,12 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
     </header>
   )
   if (opening) return <>{header}<p role="status">Opening conversation…</p></>
+  if (!result && error && location.pathname.startsWith('/replies/')) {
+    return <>{header}<div className="results interruption">
+      <p role="alert">{error} Your follow-up stays in this tab.</p>
+      <Button onClick={() => { setError(''); setOpening(true) }}>Retry</Button>
+    </div></>
+  }
   const composer = (
     <form className="composer" onSubmit={draft}>
       <Textarea
@@ -151,18 +221,41 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
         autoComplete="off"
         maxLength={32000}
         value={message}
-        readOnly={busy}
-        onChange={event => setMessage(event.target.value)}
+        readOnly={!!active}
+        onChange={event => {
+          const value = event.target.value
+          if (value) questions.set(location.pathname, value)
+          else questions.delete(location.pathname)
+          setMessage(value)
+        }}
       />
       <div className="composer-actions">
         {error && <p role="alert">{error}</p>}
-        <Button type="submit" disabled={!message.trim() || busy || resolving}>
-          {busy ? <>Drafting <LoaderCircle className="animate-spin" /></> : <>Draft <ArrowUp /></>}
+        <Button type="submit" disabled={!message.trim() || !!active || resolving}>
+          {active ? <>Drafting <LoaderCircle className="animate-spin" /></> : <>Draft <ArrowUp /></>}
         </Button>
       </div>
     </form>
   )
-  if (!result) return <>{header}<div className="welcome enter">{children}{composer}</div></>
+  const working = busy || progress.failed
+  const preparing = <>
+    <div>
+      <div className="customer-turn">
+        <h3>Customer message</h3>
+        <blockquote>{message}</blockquote>
+      </div>
+      <Progress {...progress} />
+      {progress.failed && <div className="interruption">
+        <p role="alert">{progress.detail} Keep this tab open. Refreshing or closing it may lose your changes.</p>
+        <Button onClick={() => draft()}>{progress.failed === 'Search' ? 'Retry search' :
+          progress.failed === 'Write' ? 'Retry writing' : progress.failed === 'Save' ? 'Retry save' : 'Retry'}</Button>
+      </div>}
+    </div>
+    {progress.issues && <LiveSources cards={cardsFor(progress.issues)} issues={progress.issues}
+      timing={progress.timing} />}
+  </>
+  if (!result && working) return <>{header}<div className="results">{preparing}</div></>
+  if (!result) return <>{header}<div className="welcome enter">{children}{composer}<Activity /></div></>
 
   const latest = !result.final_text && [...previous].reverse().find(turn => turn.done_at)
   return (
@@ -181,22 +274,27 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
               <PastResult turn={turn} latest={turn === latest} />
             </div>
           ))}
-          <div ref={currentTurn}>
+          <div ref={currentTurn} hidden={!!working}>
             <Customer turn={result}>
               {result.reply && !result.final_text && !previous.length && (
                 <Button variant="ghost" size="sm" onClick={() => {
                   history.replaceState(null, '', '/')
+                  questions.set('/', result.message)
                   setMessage(result.message)
                   setResult(null)
                 }}><PencilLine /> Edit message</Button>
               )}
             </Customer>
+            {result.tracking_missing && <p className="interruption" role="status">Detailed tracking unavailable.</p>}
           </div>
         </div>
-        <Result key={result.id} {...result} onSaved={saved => setResult(current =>
-          current?.id === result.id ? { ...current, ...saved } : current
-        )} />
-        {canContinue && composer}
+        {working ? preparing : <>
+          <Result key={result.id} {...result} onSaved={saved => setResult(current =>
+            current?.id === result.id ? { ...current, ...saved } : current
+          )} />
+          {!cardsFor(result.issues).length && <Details timing={result.timing} />}
+          {canContinue && composer}
+        </>}
       </div>
     </>
   )

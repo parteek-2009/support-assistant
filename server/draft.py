@@ -5,10 +5,12 @@ from pathlib import Path
 from time import perf_counter
 from typing import Literal
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from .checks import amounts, check
 from .evidence import confirmed_rows, facts
+from .messages import timing
 from .understand import request_model
 
 MODEL = "gpt-6.1-terra"
@@ -77,6 +79,7 @@ def write(message, history, issues, visible, trace):
     if not kb:
         if not questions:
             return {}
+        yield {"stage": "Safety checks", "timing": timing(trace)}
         started = perf_counter()
         results = check(questions, {}, {})
         trace["attempts"] = [{"checks": results, "check_ms": (perf_counter() - started) * 1000}]
@@ -89,21 +92,31 @@ def write(message, history, issues, visible, trace):
     cards = {c["id"]: c["text"] for group in payload["cards"] for c in group}
     attempts = trace["attempts"] = []
     for attempt in range(2):
-        started = perf_counter()
-        draft, usage = request_model(MODEL, INSTRUCTIONS, payload, Draft, (1, 5))
-        usage["duration_ms"] = (perf_counter() - started) * 1000
+        usage = {}
+        while True:
+            yield {"stage": "Write", "attempt": attempt + 1, "issues": visible,
+                   "timing": timing(trace)}
+            started = perf_counter()
+            try:
+                draft = request_model(MODEL, INSTRUCTIONS, payload, Draft, (1, 5), usage)
+                answers = draft.model_dump()["answers"]
+                if len(answers) != len(kb):
+                    raise ValueError("Expected one answer per KB query")
+                break
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                usage["duration_ms"] = usage.get("duration_ms", 0) + (perf_counter() - started) * 1000
+                yield {"failed": "Write", "detail": "Unable to write the reply."}
+        usage["duration_ms"] = usage.get("duration_ms", 0) + (perf_counter() - started) * 1000
         trace["cost_usd"] += usage["cost_usd"]
-        answers = draft.model_dump()["answers"]
-        if len(answers) != len(kb):
-            raise ValueError("Expected one answer per KB query")
         candidate = [s for answer in answers for s in answer["sentences"]]
+        attempts.append(usage)
+        yield {"stage": "Safety checks", "attempt": attempt + 1, "timing": timing(trace)}
         started = perf_counter()
         results = check(candidate + questions, cards, rows)
         text = " ".join(s["text"] for s in candidate)
         refs = sorted({r["id"] for s in candidate for r in s["citations"]
                        if r["id"] in cards or r["id"] in rows})
-        attempts.append({"message": text, **usage, "checks": results, "sources": refs,
-                         "check_ms": (perf_counter() - started) * 1000})
+        usage.update(message=text, checks=results, sources=refs, check_ms=(perf_counter() - started) * 1000)
         failures = {key: reason for key, reason in results.items() if reason}
         if failures and not attempt:
             payload.update(failed_draft=draft.model_dump(), failures=failures)

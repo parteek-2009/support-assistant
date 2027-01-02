@@ -1,9 +1,10 @@
 import { Dialog } from 'radix-ui'
 import { Fragment, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { BookOpen, ChevronRight, X } from 'lucide-react'
 import type { Card, DraftResult } from './Result'
 import { Button } from '@/components/ui/button'
 import './sources.css'
+import { Details } from './Progress'
 
 type SourceProps = { title: string; body: string; quote?: string; close: () => void }
 
@@ -26,9 +27,32 @@ export function Source({ title, body, quote, close }: SourceProps) {
   )
 }
 
-type SourcesProps = Pick<DraftResult, 'issues' | 'reply' | 'timing'> & { cards: Card[] }
+type SourcesProps = Pick<DraftResult, 'issues' | 'reply'> & { cards: Card[]; timing?: DraftResult['timing'] }
 
-export function Sources({ cards, issues, reply, timing }: SourcesProps) {
+export function LiveSources(props: SourcesProps) {
+  const [show, setShow] = useState(false)
+  const panel = <Sources {...props} live />
+  return <>
+    <Dialog.Root open={show} onOpenChange={setShow}>
+      <Dialog.Trigger asChild>
+        <Button variant="outline" size="sm" className="live-sources"><BookOpen /> Sources</Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="evidence-shade" />
+        <Dialog.Content className="evidence-dialog sources-dialog" aria-describedby={undefined}>
+          <div className="draft-head">
+            <Dialog.Title>Sources and timing</Dialog.Title>
+            <Dialog.Close asChild><Button size="icon-sm" variant="ghost" aria-label="Close sources"><X /></Button></Dialog.Close>
+          </div>
+          {panel}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+    {!show && panel}
+  </>
+}
+
+export function Sources({ cards, issues, reply, timing, live }: SourcesProps & { live?: boolean }) {
   const cited = new Set(reply?.sentences.flatMap(s => s.citations.map(c => c.id)))
   const [selected, select] = useState<number | null>(null)
   const card = selected === null ? null : cards[selected]
@@ -47,7 +71,7 @@ export function Sources({ cards, issues, reply, timing }: SourcesProps) {
                   <span>{index + 1}</span>
                   <span>
                     <strong>{item.text.split('\n')[0]}</strong>
-                    <small>{used ? 'Cited' : 'Not cited'}</small>
+                    {!live && <small>{used ? 'Cited' : 'Not cited'}</small>}
                   </span>
                   <ChevronRight size={15} />
                 </button>
@@ -56,14 +80,7 @@ export function Sources({ cards, issues, reply, timing }: SourcesProps) {
           </section>
         ))}
       </section>
-      <section className="generation-summary">
-        <h3>Generation details</h3>
-        {['Understand', 'Search', 'Write', 'Safety checks'].map(stage =>
-          timing.stages[stage] !== undefined && (
-            <div key={stage}>{stage}<span>{(timing.stages[stage] / 1000).toFixed(3)}s</span></div>
-          ))}
-        <div>Server total <strong>{(timing.duration_ms / 1000).toFixed(2)}s · ${timing.cost_usd.toFixed(6)}</strong></div>
-      </section>
+      {timing && <Details timing={timing} live={live} />}
       {card && <Source title={'Retrieved card · ' + card.id} body={card.text} close={() => select(null)} />}
     </aside>
   )

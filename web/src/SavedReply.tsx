@@ -3,7 +3,7 @@ import { Check, ChevronDown, CircleCheck, Clipboard } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Feedback } from './Review'
 
-export type Saved = { final_text: string; done_at: string; review: Feedback }
+export type Saved = { final_text: string; done_at: string; review: Feedback; tracking_missing?: boolean }
 
 export function SavedReply({ final_text, done_at, review, confidence, children, showDetails = false }:
   { final_text: string; done_at: string; review?: Feedback; confidence?: string; children?: ReactNode; showDetails?: boolean }) {

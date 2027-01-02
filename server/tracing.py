@@ -1,10 +1,67 @@
 """Explicit observations only. No automatic prompt or exception capture."""
 
 import os
+from collections import OrderedDict
+from threading import Lock
+
+import httpx
 
 from .draft import MODEL as WRITER, confirmed
 from .privacy import safe_trace
 from .understand import MODEL
+
+
+class TraceDelivery:
+    """The default OTLP transport retries failures and hides them from the caller."""
+
+    def __init__(self):
+        self.http = httpx.Client(
+            base_url=os.environ["LANGFUSE_BASE_URL"].rstrip("/") + "/",
+            auth=(os.environ["LANGFUSE_PUBLIC_KEY"], os.environ["LANGFUSE_SECRET_KEY"]),
+            timeout=1,
+        )
+        self.receipts = OrderedDict()
+        self.lock = Lock()
+
+    def export(self, spans):
+        from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
+        from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceResponse
+        from opentelemetry.sdk.trace.export import SpanExportResult
+
+        accepted = False
+        try:
+            response = self.http.post(
+                "api/public/otel/v1/traces", content=encode_spans(spans).SerializeToString(),
+                headers={"Content-Type": "application/x-protobuf", "x-langfuse-ingestion-version": "4"},
+            )
+            if response.is_success:
+                receipt = ExportTraceServiceResponse.FromString(response.content)
+                accepted = not receipt.partial_success.rejected_spans
+        except Exception:
+            pass  # Transport errors may contain private data. Never log or requeue the batch.
+        with self.lock:
+            for span in spans:
+                uid = f"{span.context.trace_id:032x}"
+                self.receipts[uid] = accepted and self.receipts.get(uid, True)
+            # A closed tab can miss its display acknowledgement. Keep only recent statuses.
+            while len(self.receipts) > 256:
+                self.receipts.popitem(last=False)
+        return SpanExportResult.SUCCESS if accepted else SpanExportResult.FAILURE
+
+    def shutdown(self):
+        self.http.close()
+
+
+def delivered(client, trace_id):
+    delivery = getattr(client, "vesper_delivery", None)
+    if not isinstance(delivery, TraceDelivery):
+        return True
+    try:
+        client.flush()
+    except Exception:
+        return False
+    with delivery.lock:
+        return delivery.receipts.pop(trace_id, False)
 
 
 def trace_client():
@@ -14,12 +71,15 @@ def trace_client():
     try:
         from langfuse import Langfuse
 
-        return Langfuse(timeout=5)
+        delivery = TraceDelivery()
+        client = Langfuse(timeout=1, span_exporter=delivery, flush_interval=.1)
+        client.vesper_delivery = delivery
+        return client
     except Exception:
         return None
 
 
-def export(client, data):
+def export(client, data, *, confirm=True):
     if client is None:
         return None
     try:
@@ -67,7 +127,7 @@ def export(client, data):
                 metadata={"attempt": number, "duration_ms": attempt["check_ms"]},
             ).end()
         root.end()
-        return root.trace_id
+        return root.trace_id if not confirm or delivered(client, root.trace_id) else None
     except Exception:
         # A blocked or unavailable trace must not block the request or be replayed.
         return None
@@ -94,16 +154,25 @@ def failed_comment(client, trace_id, text):
 def score(client, trace_id, saved):
     """Attach the review after commit. Never export an unfiltered edit or comment."""
     if client is None or not trace_id:
-        return
+        return False
     review = saved["review"]
     try:
-        client.create_score(
-            trace_id=trace_id, score_id=str(review["version"]), name="draft_rating",
+        fields = dict(
+            trace_id=trace_id, name="draft_rating",
             data_type="BOOLEAN", value=int(review["rating"] == "up"),
             comment=masked_feedback(review["reason"]) if review["reason"] else None,
             metadata={"comments": [masked_feedback(text) for text in review["comments"]],
                       "final_text": masked_feedback(saved["final_text"])},
         )
+        uid = str(review["version"])
+        if isinstance(getattr(client, "vesper_delivery", None), TraceDelivery):
+            # The high-level score queue automatically retries a failed export.
+            from langfuse.api.scores.types.create_score_request import CreateScoreRequest
+            result = client.api.scores.create(request=[CreateScoreRequest(id=uid, **fields)],
+                                              request_options={"max_retries": 0})
+            return not getattr(result, "rejected", 0)
+        client.create_score(score_id=uid, **fields)
+        return True
     except Exception:
         # Scoring is best effort. A saved reply stays saved even if tracing is down.
-        return
+        return False
