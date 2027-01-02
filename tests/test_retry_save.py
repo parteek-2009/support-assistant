@@ -12,6 +12,66 @@ from tests.test_sources import BrowserCase
 
 
 class Recovery(BrowserCase):
+    def test_private_feedback_can_be_retried_on_the_original_failed_turn_after_a_follow_up(self):
+        self.kb({"label": "kb", "query": "Growth seats"})
+        bad = terra(answer("Bad citation.", "X", "invalid"))
+        self.responses(bad, bad)
+        self.compose()
+        expect(self.page.get_by_text("Checks failed", exact=True)).to_be_visible()
+        original = urlsplit(self.page.url).path.split("/")[-1]
+        note = "Please check the seat limit"
+        self.page.route("**/comment", lambda route: route.fulfill(status=503), times=1)
+        self.page.get_by_label("Private feedback").fill(note)
+        self.button("Add private message").click()
+        expect(self.button("Retry save")).to_be_visible()
+        self.kb({"label": "kb", "query": "Growth monthly"})
+        self.responses(terra(answer()))
+        self.page.get_by_label("Follow-up message").fill("What is the price?")
+        self.button("Draft").click()
+        expect(self.button("Edit")).to_be_visible()
+        latest = urlsplit(self.page.url).path.split("/")[-1]
+        self.button("New conversation").click()
+        expect(self.button("Retry save")).to_have_count(0)
+        self.button(self.marker).click()
+        past = self.page.locator(".past")
+        expect(past.get_by_label("Private feedback")).to_have_value(note, timeout=2200)
+        past.get_by_role("button", name="Retry save").click()
+        expect(past.get_by_text("Feedback saved for this message.")).to_be_visible()
+        self.assertEqual(self.client.get("/api/messages/" + original).json()["review"]["comments"], [note])
+        self.assertEqual(self.client.get("/api/messages/" + latest).json()["review"]["comments"], [])
+        self.assertEqual(self.post.call_count, 5)
+        for call in self.post.call_args_list:
+            self.assertNotIn(note, call.kwargs["json"]["input"])
+
+    def test_edit_message_cannot_mix_with_a_paused_new_conversation(self):
+        self.growth()
+        self.button("New conversation").click()
+        self.kb({"label": "kb", "query": "Growth price"})
+        self.responses(terra(answer()))
+        luna, writer = self.post.side_effect
+        self.post.side_effect = [luna, httpx.ReadTimeout("interrupted"), writer]
+        question = "How much is Growth?"
+        box = self.page.get_by_label("Customer message")
+        box.fill(question)
+        self.button("Draft").click()
+        expect(self.button("Retry writing")).to_be_visible()
+        self.button(self.marker).click()
+        self.button("Edit message").click()
+        expect(box).to_have_value(self.marker, timeout=1500)
+        expect(self.button("Retry writing")).to_have_count(0)
+        expect(self.page.get_by_text("Card 8", exact=True)).to_have_count(0)
+        box.fill("A separate edit")
+        self.button("Home").click()
+        expect(self.page.get_by_text(question, exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Card 8", exact=True)).to_be_visible()
+        self.button("Retry writing").click()
+        expect(self.button("Edit")).to_be_visible()
+        self.assertEqual(self.post.call_count, 5)
+        self.assertEqual(json.loads(self.post.call_args.kwargs["json"]["input"])["message"], question)
+        self.button(self.marker).click()
+        self.button("Edit message").click()
+        expect(box).to_have_value("A separate edit")
+
     def test_host_outage_while_reopening_cannot_turn_a_follow_up_into_a_new_question(self):
         self.growth()
         self.button("Thumbs up").click()

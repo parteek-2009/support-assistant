@@ -20,6 +20,7 @@ from .auth import COOKIE, router, sessions, signed_in
 from .draft import confirmed, write
 from .embeddings import load_model
 from .evidence import cited_facts
+from .messages import Stage
 from .search import SearchUnavailable, search_queries
 from .tracing import delivered, export, failed_comment, score, trace_client
 from .understand import thread_history, understand
@@ -200,7 +201,7 @@ def draft_events(data, state):
         except HTTPException as error:
             if not data.live or error.status_code != 503:
                 raise
-            yield {"failed": "Save", "stage": "Save", "timing": result["timing"],
+            yield {"failed": Stage.SAVE, "stage": Stage.SAVE, "timing": result["timing"],
                    "detail": "Could not save this draft. Your message is still here."}
             # Only a confirmed absence allows another insert.
             while True:
@@ -209,7 +210,7 @@ def draft_events(data, state):
                 except HTTPException as lookup:
                     if lookup.status_code != 503:
                         raise
-                    yield {"failed": "Save", "detail": "Could not confirm this save."}
+                    yield {"failed": Stage.SAVE, "detail": "Could not confirm this save."}
                     continue
                 if saved is not None:
                     return saved
@@ -318,8 +319,7 @@ def reply_events(message, model, trace, thread, history, live=None):
     trace["input"] = {"message_chars": len(message)}
     usage = {}
     while True:
-        yield {"stage": "Understand"}
-        started = perf_counter()
+        yield {"stage": Stage.UNDERSTAND}
         try:
             issues, usage = understand(message, thread=thread, history=history, usage=usage)
             break
@@ -327,14 +327,12 @@ def reply_events(message, model, trace, thread, history, live=None):
             if not live:
                 trace["error"] = "understand"
                 raise HTTPException(502, "Unable to understand the message.") from None
-            usage["duration_ms"] = usage.get("duration_ms", 0) + (perf_counter() - started) * 1000
-            yield {"failed": "Understand", "detail": "Unable to understand the message."}
-    usage["duration_ms"] = usage.get("duration_ms", 0) + (perf_counter() - started) * 1000
+            yield {"failed": Stage.UNDERSTAND, "detail": "Unable to understand the message."}
     trace.update(understand=usage, cost_usd=usage["cost_usd"], output={"issues": issues})
     queries = [issue["query"] for issue in issues if issue["label"] == "kb"]
     trace["searches"] = []
     while queries:
-        yield {"stage": "Search", "timing": messages.timing(trace)}
+        yield {"stage": Stage.SEARCH, "timing": messages.timing(trace)}
         try:
             if model is None:
                 raise SearchUnavailable()
@@ -344,7 +342,7 @@ def reply_events(message, model, trace, thread, history, live=None):
             if not live:
                 trace["error"] = "search"
                 raise HTTPException(503, "Full search is unavailable.") from None
-            yield {"failed": "Search", "detail": "Full search is unavailable."}
+            yield {"failed": Stage.SEARCH, "detail": "Full search is unavailable."}
             if model is None:
                 with embedding_lock:
                     if live.embeddings is None:

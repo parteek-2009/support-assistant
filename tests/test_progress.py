@@ -4,15 +4,43 @@ import socket
 import threading
 import time
 
+import httpx
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
+from server.draft import Draft, MODEL as WRITER
+from server.understand import MODEL as ROUTER, Understanding, request_model
 from tests.test_draft import answer, terra
 from tests.test_routing import DraftCase
 from tests.test_sources import BrowserCase
 
 
 class Progress(DraftCase):
+    def test_model_usage_includes_failed_and_successful_request_time(self):
+        self.kb({"label": "kb", "query": "Growth"})
+        self.responses(terra(answer()))
+        luna, terra_response = self.post.side_effect
+        for model, schema, response in [(ROUTER, Understanding, luna), (WRITER, Draft, terra_response)]:
+            with self.subTest(model=model):
+                usage = {}
+                responses = iter([None, response])
+
+                def provider(*args, **kwargs):
+                    time.sleep(.02)
+                    result = next(responses)
+                    if result is None:
+                        raise httpx.ReadTimeout("interrupted")
+                    return result
+
+                self.post.side_effect = provider
+                with self.assertRaises(httpx.ReadTimeout):
+                    request_model(model, "", {}, schema, (1, 1), usage)
+                self.assertIn("duration_ms", usage)
+                first = usage["duration_ms"]
+                self.assertGreaterEqual(first, 18)
+                request_model(model, "", {}, schema, (1, 1), usage)
+                self.assertGreaterEqual(usage["duration_ms"] - first, 18)
+
     def test_wait_breakdown_separates_embedding_connections_database_work_and_save(self):
         self.kb({"label": "kb", "query": "Growth"})
         self.responses(terra(answer()))

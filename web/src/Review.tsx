@@ -15,12 +15,13 @@ export type Feedback = {
 
 type ReviewProps = {
   id: string
-  notes: ReactNode
+  notes?: ReactNode
   initial?: Feedback
+} & ({
   onSaved: (saved: Saved) => void
   reply: DraftResult['reply']
   children: (compact: boolean) => ReactNode
-}
+} | { reply?: never; onSaved?: never; children?: never })
 
 // Navigation remounts the workspace. Only unsent fields live in this tab.
 type Save = { action: 'rating' | 'comment' | 'done'; body: string; rating?: Feedback['rating'] }
@@ -52,6 +53,7 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
   const locked = busy || !!retry
   const [ack, setAck] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const feedbackId = 'feedback-' + id
   const needsReason = review.rating === 'down' && !review.reason
   const fresh = !!comment.trim() && (!needsReason || enteredAfterRating)
   const blocked = !text.trim() ? 'Enter a reply to continue.' : !review.rating
@@ -81,7 +83,7 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
         if (saved.done_at) {
           if (saved.final_text !== text || saved.review.version !== review.version) throw new Error()
           reviews.delete(id)
-          return onSaved(saved)
+          return onSaved?.(saved)
         }
       }
       const response = await fetch(path + '/' + action, {
@@ -95,7 +97,7 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
       setRetry(undefined)
       if (action === 'done') {
         reviews.delete(id)
-        return onSaved(data)
+        return onSaved?.(data)
       }
       setReview(data)
       if (action === 'comment') {
@@ -150,9 +152,9 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
         {notes}
         {review.comments.map((item, i) => <p key={i} className="comment">{item}</p>)}
         {review.reason && <p className="comment"><b>Rating reason</b><span>{review.reason}</span></p>}
-        {needsReason && <label htmlFor="feedback">What needs changing?</label>}
+        {needsReason && <label htmlFor={feedbackId}>What needs changing?</label>}
         <div className="private-input">
-          <Textarea id="feedback" ref={input} aria-label="Private feedback" value={comment}
+          <Textarea id={feedbackId} ref={input} aria-label="Private feedback" value={comment}
             placeholder={needsReason ? 'Give a reason for your rating…' : 'Leave private feedback…'}
             disabled={locked} onChange={e => {
               if (needsReason && e.target.value.trim() !== comment.trim()) setEnteredAfterRating(true)

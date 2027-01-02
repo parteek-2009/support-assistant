@@ -2,6 +2,7 @@
 
 import json
 import os
+from time import perf_counter
 from typing import Literal
 
 import httpx
@@ -88,15 +89,24 @@ def thread_history(thread, history):
 
 
 def request_model(model, instructions, payload, schema, rates, usage):
-    response = httpx.post(
-        "https://api.openai.com/v1/responses",
-        headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
-        json={"model": model, "store": False, "instructions": instructions,
-              "input": json.dumps(payload, ensure_ascii=False),
-              "text": {"format": {"type": "json_schema", "name": schema.__name__.lower(),
-                                  "strict": True, "schema": schema.model_json_schema()}}},
-        timeout=20,
-    )
+    started = perf_counter()
+    try:
+        response = httpx.post(
+            "https://api.openai.com/v1/responses",
+            headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
+            json={"model": model, "store": False, "instructions": instructions,
+                  "input": json.dumps(payload, ensure_ascii=False),
+                  "text": {"format": {"type": "json_schema", "name": schema.__name__.lower(),
+                                      "strict": True, "schema": schema.model_json_schema()}}},
+            timeout=20,
+        )
+        return _parse_response(response, schema, rates, usage)
+    finally:
+        # Count every call, including failures, without timing the pause before Retry.
+        usage["duration_ms"] = usage.get("duration_ms", 0) + (perf_counter() - started) * 1000
+
+
+def _parse_response(response, schema, rates, usage):
     response.raise_for_status()
     result = response.json()
     # Record billed usage before validation. A manual retry accumulates on this same step.

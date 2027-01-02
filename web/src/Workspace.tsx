@@ -4,10 +4,10 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cardsFor, PastResult, Result, sourceFor, type DraftResult, type PastTurn } from './Result'
 import { LiveSources, Source } from './Sources'
-import { Details, Progress, readProgress, type Update } from './Progress'
+import { Details, Progress, readProgress, retryLabels, type Update } from './Progress'
 import type { Active } from './History'
 import { Activity } from './Activity'
-import { reviews } from './Review'
+import { Review, reviews } from './Review'
 
 const questions = new Map<string, string>()
 type Pending = Update & { requestId: string; started: number }
@@ -58,6 +58,7 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
   children: ReactNode; menu: ReactNode; onCurrent: (active: Active) => void; refreshHistory: () => void
 }) {
   const [message, setMessage] = useState(() => questions.get(location.pathname) ?? '')
+  const [editingFrom, setEditingFrom] = useState<string>()
   const [result, setResult] = useState<Turn | null>(null)
   const [previous, setPrevious] = useState<PastTurn[]>([])
   const [linkedSource, setLinkedSource] = useState<ReturnType<typeof sourceFor> | null>(null)
@@ -70,8 +71,9 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
 
   const messageId = result?.id
   const started = useRef<number | null>(null)
-  const path = messageId ? '/replies/' + messageId : '/'
-  const active = useSyncExternalStore(subscribe, () => pending.get(path))
+  // A first-message edit and an unrelated new question can both be shown at /.
+  const draftKey = messageId ? '/replies/' + messageId : editingFrom ?? '/'
+  const active = useSyncExternalStore(subscribe, () => pending.get(draftKey))
   const progress: Update = active ?? {}
   useLayoutEffect(() => {
     if (!messageId || started.current == null) return
@@ -143,10 +145,10 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
   async function draft(event?: FormEvent) {
     event?.preventDefault()
     if (!message.trim() || busy || resolving) return
-    if (event && pending.has(path)) return
+    if (event && pending.has(draftKey)) return
     const run = active ?? { started: performance.now(), requestId: crypto.randomUUID() }
     function update(change: Update) {
-      publish(path, { ...run, ...pending.get(path), ...change })
+      publish(draftKey, { ...run, ...pending.get(draftKey), ...change })
     }
     update({ failed: undefined, detail: undefined })
     setBusy(true)
@@ -165,7 +167,7 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
       if (!response.ok) {
         const error = await response.json().catch(() => null)
         if (error?.detail !== 'Message storage unavailable.' && response.status >= 500) throw new Error()
-        publish(path)
+        publish(draftKey)
         if (response.status === 409) {
           setError('This draft could not be recovered. Your question is here. Check Recent before starting again.')
           return
@@ -178,11 +180,11 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
       const draft = await readProgress<Turn>(response, update)
       if (!draft) return
       started.current = run.started
-      publish(path)
+      publish(draftKey)
       // A save can outlive this visit. Refresh the sidebar, but keep the turn local.
       refreshHistory()
       if (result) setPrevious(past => [...past, result])
-      if (questions.get(path) === message) questions.delete(path)
+      if (questions.get(draftKey) === message) questions.delete(draftKey)
       setMessage('')
       setResult(draft)
     } catch {
@@ -224,8 +226,8 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
         readOnly={!!active}
         onChange={event => {
           const value = event.target.value
-          if (value) questions.set(location.pathname, value)
-          else questions.delete(location.pathname)
+          if (value) questions.set(draftKey, value)
+          else questions.delete(draftKey)
           setMessage(value)
         }}
       />
@@ -247,8 +249,7 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
       <Progress {...progress} />
       {progress.failed && <div className="interruption">
         <p role="alert">{progress.detail} Keep this tab open. Refreshing or closing it may lose your changes.</p>
-        <Button onClick={() => draft()}>{progress.failed === 'Search' ? 'Retry search' :
-          progress.failed === 'Write' ? 'Retry writing' : progress.failed === 'Save' ? 'Retry save' : 'Retry'}</Button>
+        <Button onClick={() => draft()}>{retryLabels[progress.failed]}</Button>
       </div>}
     </div>
     {progress.issues && <LiveSources cards={cardsFor(progress.issues)} issues={progress.issues}
@@ -272,6 +273,7 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
             <div className="past" key={turn.id}>
               <Customer turn={turn} />
               <PastResult turn={turn} latest={turn === latest} />
+              {turn.failure && reviews.has(turn.id) && <Review id={turn.id} initial={turn.review} />}
             </div>
           ))}
           <div ref={currentTurn} hidden={!!working}>
@@ -279,8 +281,9 @@ export function DraftWorkspace({ children, menu, onCurrent, refreshHistory }: {
               {result.reply && !result.final_text && !previous.length && (
                 <Button variant="ghost" size="sm" onClick={() => {
                   history.replaceState(null, '', '/')
-                  questions.set('/', result.message)
-                  setMessage(result.message)
+                  const key = 'edit:' + result.id
+                  setEditingFrom(key)
+                  setMessage(questions.get(key) ?? result.message)
                   setResult(null)
                 }}><PencilLine /> Edit message</Button>
               )}

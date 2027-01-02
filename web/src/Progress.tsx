@@ -2,21 +2,32 @@ import type { DraftResult } from './Result'
 import { AlertCircle, Check, LoaderCircle, PenLine, ScanText, Search, ShieldCheck } from 'lucide-react'
 import './progress.css'
 
+const stages = ['Understand', 'Search', 'Write', 'Safety checks'] as const
+type Stage = typeof stages[number] | 'Save'
+type Failure = Exclude<Stage, 'Safety checks'> | 'Host'
+export const retryLabels: Record<Failure, string> = {
+  Understand: 'Retry',
+  Search: 'Retry search',
+  Write: 'Retry writing',
+  Save: 'Retry save',
+  Host: 'Retry',
+}
+
 export type Timing = DraftResult['timing'] & { wait_ms?: number; costs?: Record<string, number> }
 export type Update = {
-  stage?: string
+  stage?: Stage
   issues?: DraftResult['issues']
   timing?: Timing
   attempt?: number
-  failed?: string
+  failed?: Failure
   detail?: string
 }
-const stages = ['Understand', 'Search', 'Write', 'Safety checks']
 const icons = [ScanText, Search, PenLine, ShieldCheck]
 const dollars = (n?: number) => n == null ? '—' : '$' + Number(n).toFixed(6)
 const seconds = (ms: number) => (ms / 1000).toFixed(ms < 100 ? 3 : 2) + 's'
 
 export function Progress({ stage, attempt, timing, failed }: Update) {
+  const current = stages.findIndex(label => label === stage)
   return <section className="progress-box" aria-live="polite">
     <h3>{stage === 'Save' ? 'Saving your draft' :
       attempt === 2 ? 'Correcting and rechecking' : 'Preparing your draft'}</h3>
@@ -24,7 +35,7 @@ export function Progress({ stage, attempt, timing, failed }: Update) {
       const ms = timing?.stages[label]
       const active = label === stage
       const status = active ? failed ? 'Failed' : 'Running' : ms != null ? 'Complete'
-        : stage === 'Save' || i < stages.indexOf(stage ?? '') ? 'Skipped' : 'Waiting'
+        : stage === 'Save' || i < current ? 'Skipped' : 'Waiting'
       return <div key={label} className={'step ' + status}>
         <span>{active ? failed ? <AlertCircle /> : <LoaderCircle className="animate-spin" />
           : ms != null ? <Check /> : i + 1}</span>
@@ -66,6 +77,13 @@ export async function readProgress<T>(response: Response, update: (event: Update
     buffer = lines.pop()!
     for (const line of lines) {
       const event = JSON.parse(line)
+      // Values crossing the stream boundary aren't checked by TypeScript.
+      if ((event.stage !== undefined && event.stage !== 'Save' && !stages.includes(event.stage)) ||
+          (event.failed !== undefined && (typeof event.failed !== 'string' || !Object.hasOwn(retryLabels, event.failed)))) {
+        update({ failed: 'Host', detail: 'Vesper sent an unknown progress step. Retry to reconnect.' })
+        await reader.cancel()
+        return null
+      }
       if (event.result) return event.result
       if (event.failed) {
         update(event)

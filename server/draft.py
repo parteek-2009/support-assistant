@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .checks import amounts, check
 from .evidence import confirmed_rows, facts
-from .messages import timing
+from .messages import Stage, timing
 from .understand import request_model
 
 MODEL = "gpt-6.1-terra"
@@ -79,7 +79,7 @@ def write(message, history, issues, visible, trace):
     if not kb:
         if not questions:
             return {}
-        yield {"stage": "Safety checks", "timing": timing(trace)}
+        yield {"stage": Stage.CHECKS, "timing": timing(trace)}
         started = perf_counter()
         results = check(questions, {}, {})
         trace["attempts"] = [{"checks": results, "check_ms": (perf_counter() - started) * 1000}]
@@ -94,9 +94,8 @@ def write(message, history, issues, visible, trace):
     for attempt in range(2):
         usage = {}
         while True:
-            yield {"stage": "Write", "attempt": attempt + 1, "issues": visible,
+            yield {"stage": Stage.WRITE, "attempt": attempt + 1, "issues": visible,
                    "timing": timing(trace)}
-            started = perf_counter()
             try:
                 draft = request_model(MODEL, INSTRUCTIONS, payload, Draft, (1, 5), usage)
                 answers = draft.model_dump()["answers"]
@@ -104,13 +103,11 @@ def write(message, history, issues, visible, trace):
                     raise ValueError("Expected one answer per KB query")
                 break
             except (httpx.HTTPError, ValueError, KeyError, TypeError):
-                usage["duration_ms"] = usage.get("duration_ms", 0) + (perf_counter() - started) * 1000
-                yield {"failed": "Write", "detail": "Unable to write the reply."}
-        usage["duration_ms"] = usage.get("duration_ms", 0) + (perf_counter() - started) * 1000
+                yield {"failed": Stage.WRITE, "detail": "Unable to write the reply."}
         trace["cost_usd"] += usage["cost_usd"]
         candidate = [s for answer in answers for s in answer["sentences"]]
         attempts.append(usage)
-        yield {"stage": "Safety checks", "attempt": attempt + 1, "timing": timing(trace)}
+        yield {"stage": Stage.CHECKS, "attempt": attempt + 1, "timing": timing(trace)}
         started = perf_counter()
         results = check(candidate + questions, cards, rows)
         text = " ".join(s["text"] for s in candidate)

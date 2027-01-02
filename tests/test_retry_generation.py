@@ -65,6 +65,30 @@ class Resume(DraftCase):
 
 
 class Outages(BrowserCase):
+    def test_unknown_progress_names_cannot_select_a_retry_action(self):
+        requests = []
+        events = iter([
+            [{"stage": "Wrtie"}, {"failed": "Search"}],
+            [{"stage": "Write"}, {"failed": "Wrtie"}],
+            [{"stage": "Write"}, {"failed": "Write", "detail": "Unable to write the reply."}],
+        ])
+
+        def stream(route):
+            requests.append(route.request.post_data_json["request_id"])
+            body = "".join(json.dumps(event) + "\n" for event in next(events))
+            route.fulfill(content_type="application/x-ndjson", body=body)
+
+        self.page.route("**/api/draft", stream)
+        self.compose()
+        for _ in range(2):
+            expect(self.page.get_by_role("alert")).to_contain_text("unknown progress step", timeout=1600)
+            expect(self.button("Retry search")).to_have_count(0)
+            with self.page.expect_response("**/api/draft"):
+                self.button("Retry").click()
+        expect(self.button("Retry writing")).to_be_visible()
+        self.assertEqual(len(set(requests)), 1)
+        self.post.assert_not_called()
+
     def test_retry_understanding_keeps_question_and_blocks_search(self):
         self.kb({"label": "kb", "query": "Growth"})
         self.responses(terra(answer()))

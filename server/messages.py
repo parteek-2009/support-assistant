@@ -1,5 +1,6 @@
 """Save one displayed result per customer question."""
 from contextlib import contextmanager
+from enum import StrEnum
 from uuid import uuid4
 
 import psycopg
@@ -7,6 +8,14 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from .search import connect_neon
+
+
+class Stage(StrEnum):
+    UNDERSTAND = "Understand"
+    SEARCH = "Search"
+    WRITE = "Write"
+    CHECKS = "Safety checks"
+    SAVE = "Save"
 
 
 @contextmanager
@@ -23,17 +32,17 @@ def timing(trace):
     """Completed stages only. Overlapping searches share one wall-clock interval."""
     attempts = trace.get("attempts", [])
     searches = trace.get("searches", [])
-    stages = {"Understand": trace["understand"]["duration_ms"]}
-    costs = {"Understand": trace["understand"]["cost_usd"]}
+    stages = {Stage.UNDERSTAND: trace["understand"]["duration_ms"]}
+    costs = {Stage.UNDERSTAND: trace["understand"]["cost_usd"]}
     if searches:
-        stages["Search"] = max(s["start_ms"] + s["duration_ms"] for s in searches)
-        costs["Search"] = 0
+        stages[Stage.SEARCH] = max(s["start_ms"] + s["duration_ms"] for s in searches)
+        costs[Stage.SEARCH] = 0
     if any("duration_ms" in a for a in attempts):
-        stages["Write"] = sum(a["duration_ms"] for a in attempts)
-        costs["Write"] = sum(a["cost_usd"] for a in attempts)
+        stages[Stage.WRITE] = sum(a["duration_ms"] for a in attempts)
+        costs[Stage.WRITE] = sum(a["cost_usd"] for a in attempts)
     if any("check_ms" in a for a in attempts):
-        stages["Safety checks"] = sum(a.get("check_ms", 0) for a in attempts)
-        costs["Safety checks"] = 0
+        stages[Stage.CHECKS] = sum(a.get("check_ms", 0) for a in attempts)
+        costs[Stage.CHECKS] = 0
     return {"stages": stages, "costs": costs, "duration_ms": round(trace.get("duration_ms", 0)),
             "cost_usd": trace["cost_usd"]}
 
