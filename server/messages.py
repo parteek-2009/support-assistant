@@ -1,5 +1,6 @@
 """Save one displayed result per customer question."""
 from contextlib import contextmanager
+from enum import StrEnum
 from uuid import uuid4
 
 import psycopg
@@ -7,6 +8,14 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from .search import connect_neon
+
+
+class Stage(StrEnum):
+    UNDERSTAND = "Understand"
+    SEARCH = "Search"
+    WRITE = "Write"
+    CHECKS = "Safety checks"
+    SAVE = "Save"
 
 
 @contextmanager
@@ -22,15 +31,20 @@ def connect():
 def timing(trace):
     """Completed stages only. Overlapping searches share one wall-clock interval."""
     attempts = trace.get("attempts", [])
-    searches = trace["searches"]
-    stages = {"Understand": trace["understand"]["duration_ms"]}
+    searches = trace.get("searches", [])
+    stages = {Stage.UNDERSTAND: trace["understand"]["duration_ms"]}
+    costs = {Stage.UNDERSTAND: trace["understand"]["cost_usd"]}
     if searches:
-        stages["Search"] = max(s["start_ms"] + s["duration_ms"] for s in searches)
-    if any("message" in a for a in attempts):
-        stages["Write"] = sum(a["duration_ms"] for a in attempts)
-    if attempts:
-        stages["Safety checks"] = sum(a["check_ms"] for a in attempts)
-    return {"stages": stages, "duration_ms": round(trace["duration_ms"]), "cost_usd": trace["cost_usd"]}
+        stages[Stage.SEARCH] = max(s["start_ms"] + s["duration_ms"] for s in searches)
+        costs[Stage.SEARCH] = 0
+    if any("duration_ms" in a for a in attempts):
+        stages[Stage.WRITE] = sum(a["duration_ms"] for a in attempts)
+        costs[Stage.WRITE] = sum(a["cost_usd"] for a in attempts)
+    if any("check_ms" in a for a in attempts):
+        stages[Stage.CHECKS] = sum(a.get("check_ms", 0) for a in attempts)
+        costs[Stage.CHECKS] = 0
+    return {"stages": stages, "costs": costs, "duration_ms": round(trace.get("duration_ms", 0)),
+            "cost_usd": trace["cost_usd"]}
 
 
 class Store:
@@ -46,6 +60,23 @@ class Store:
             current = read(db, message_id)
             current["previous"] = previous(db, current)
             return current
+
+    def visible(self, message_id, milliseconds):
+        # The first display is the measurement. Never replace it on a later visit.
+        with self.connection() as db:
+            row = db.execute("""
+                UPDATE messages SET attempts = jsonb_set(attempts, '{0,wait_ms}', to_jsonb(%s::int))
+                WHERE id = %s AND role = 'assistant' AND attempts->0->'wait_ms' IS NULL
+                RETURNING attempts->0->>'trace_id'
+            """, (milliseconds, message_id)).fetchone()
+            return row[0] if row else None
+
+    def missing_trace(self, message_id):
+        with self.connection() as db:
+            db.execute("""
+                UPDATE messages SET attempts = attempts #- '{0,trace_id}'
+                WHERE id = %s AND role = 'assistant'
+            """, (message_id,))
 
     def search(self, query):
         with self.connection() as db:
@@ -64,6 +95,17 @@ class Store:
             """, (query, query))
             return [{"id": uid, "title": title, "message_id": mid, "solved": solved}
                     for uid, title, mid, solved in rows]
+
+    def activity(self, start, end):
+        with self.connection() as db:
+            count, average, rated, positive = db.execute("""
+                SELECT count(*), avg((m.attempts->0->>'wait_ms')::float),
+                       count(f.rating), count(*) FILTER (WHERE f.rating = 'up')
+                FROM messages m LEFT JOIN feedback f ON m.id = f.message_id AND f.type = 'rating'
+                WHERE m.role = 'assistant' AND jsonb_array_length(m.citations) > 0
+                  AND m.created_at >= %s AND m.created_at < %s
+            """, (start, end)).fetchone()
+        return {"drafts": count, "average_ms": average, "rated": rated, "positive": positive}
 
     def set_solved(self, conversation, solved):
         with self.connection() as db:
@@ -104,11 +146,18 @@ class Store:
                            (message_id, rating))
             return review(db, message_id)
 
-    def comment(self, message_id, text, version):
+    def comment(self, message_id, text, version, request_id=None):
         with self.connection() as db:
             trace_id, has_reply = lock_draft(db, message_id, allow_failed=True)
             current = review(db, message_id)
-            add_feedback(db, message_id, current, text, version)
+            if request_id:
+                prior = db.execute("SELECT message_id, feedback_text FROM feedback WHERE id = %s",
+                                   (request_id,)).fetchone()
+                if prior:
+                    if prior != (message_id, text) or version != current["version"]:
+                        raise HTTPException(409, "Review changed.")
+                    return current, None
+            add_feedback(db, message_id, current, text, version, request_id)
         # Only failed drafts have no Done step to attach the feedback.
         return current, None if has_reply else trace_id
 
@@ -158,14 +207,14 @@ def review(db, message_id):
     return current
 
 
-def add_feedback(db, message_id, current, text, version):
+def add_feedback(db, message_id, current, text, version, request_id=None):
     if version != current["version"]:
         raise HTTPException(409, "The rating changed. Review it again.")
     reason = current["rating"] == "down" and not current["reason"]
     db.execute("""
-        INSERT INTO feedback (message_id, type, feedback_text, created_at)
-        VALUES (%s, %s, %s, clock_timestamp())
-    """, (message_id, "reason" if reason else "comment", text))
+        INSERT INTO feedback (id, message_id, type, feedback_text, created_at)
+        VALUES (%s, %s, %s, %s, clock_timestamp())
+    """, (request_id or uuid4(), message_id, "reason" if reason else "comment", text))
     if reason:
         current["reason"] = text
     else:
@@ -179,7 +228,7 @@ def save(db, question, result, trace_id, conversation):
     failure = result.get("failure", {})
     totals = result["timing"]
     displayed = {"trace_id": trace_id, "confidence": reply.get("confidence"),
-                 "facts": result.get("facts", {}), "stages": totals["stages"]}
+                 "facts": result.get("facts", {}), "stages": totals["stages"], "costs": totals["costs"]}
     if conversation is None:
         conversation, title, solved = db.execute("""
             INSERT INTO conversations (title) VALUES (%s) RETURNING id, title, solved
@@ -230,7 +279,9 @@ def read(db, message_id):
     result = {"id": str(message_id), "conversation_id": str(conversation), "message": question, "issues": issues,
               "title": title, "created_at": created, "turn_number": turn, "solved": solved,
               "latest_id": str(latest_id), "final_text": final, "done_at": saved_at}
-    result["timing"] = {"stages": attempts[0]["stages"], "duration_ms": duration, "cost_usd": cost}
+    result["tracking_missing"] = not attempts[0].get("trace_id")
+    result["timing"] = {"stages": attempts[0]["stages"], "costs": attempts[0].get("costs", {}),
+                        "duration_ms": duration, "cost_usd": cost, "wait_ms": attempts[0].get("wait_ms")}
     if sentences or note:
         result["review"] = review(db, message_id)
     if sentences:

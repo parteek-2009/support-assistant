@@ -1,24 +1,28 @@
+import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from time import perf_counter
+from threading import Lock
+from time import monotonic, perf_counter
 from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from . import messages
-from .auth import router, signed_in
+from .auth import COOKIE, router, sessions, signed_in
 from .draft import confirmed, write
 from .embeddings import load_model
 from .evidence import cited_facts
+from .messages import Stage
 from .search import SearchUnavailable, search_queries
-from .tracing import export, failed_comment, score, trace_client
+from .tracing import delivered, export, failed_comment, score, trace_client
 from .understand import thread_history, understand
 
 DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -26,7 +30,10 @@ DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.embeddings = load_model()
+    try:
+        app.state.embeddings = load_model()
+    except Exception:
+        app.state.embeddings = None
     app.state.tracing = trace_client()
     app.state.messages = messages.Store()
     yield
@@ -43,6 +50,9 @@ async def protect(request: Request, call_next):
     logout = request.method == "POST" and path == "/logout"
     if logout or path in ("/login", "/mark.svg") or path.startswith("/assets/") or signed_in(request):
         response = await call_next(request)
+        if logout:
+            with runs_lock:
+                discard_expired()
     else:
         response = RedirectResponse("/login", status_code=303)
     response.headers["Cache-Control"] = "no-store"
@@ -59,26 +69,152 @@ class DraftRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=32000)
     conversation_id: UUID | None = None
+    live: bool = False
+    request_id: UUID | None = None
+    resume: bool = False
+
+
+class Run:
+    """A suspended pipeline on our single worker. Never accept evidence from a retry."""
+    def __init__(self, data, state):
+        self.data = data
+        self.events = draft_events(data, state)
+        self.lock = Lock()
+
+
+runs = {}
+runs_lock = Lock()
+
+
+def discard_expired():
+    now = monotonic()
+    for key in list(runs):
+        if sessions.get(key[0], 0) <= now:
+            del runs[key]
+
+
+def saved_draft(store, uid, data):
+    try:
+        saved = store.read(uid)
+    except HTTPException as error:
+        if error.status_code == 404:
+            return None
+        raise
+    different_thread = data.conversation_id and str(data.conversation_id) != saved["conversation_id"]
+    if saved["message"] != data.message or different_thread:
+        raise HTTPException(409, "Draft changed.")
+    return saved
 
 
 @app.post("/api/draft")
 def draft(data: DraftRequest, request: Request):
+    state = request.app.state
+    if not data.live:
+        return finish(draft_events(data, state))
+    key = (request.cookies[COOKIE], data.request_id or uuid4())
+    with runs_lock:
+        discard_expired()
+        if key not in runs and not data.resume:
+            if sum(item is not None for item in runs.values()) >= 64:
+                raise HTTPException(503, "Too many unfinished drafts.")
+            runs[key] = Run(data, state)
+        run = runs.get(key)
+    if run is None:
+        saved = saved_draft(state.messages, key[1], data)
+        if saved is None:
+            raise HTTPException(409, "No saved draft or active step.")
+        return Response(json.dumps({"result": jsonable_encoder(saved)}) + "\n",
+                        media_type="application/x-ndjson")
+    if (run.data.message, run.data.conversation_id) != (data.message, data.conversation_id):
+        raise HTTPException(409, "Draft changed.")
+    return StreamingResponse(lines(key, run), media_type="application/x-ndjson")
+
+
+def lines(key, run):
+    if not run.lock.acquire(blocking=False):
+        yield json.dumps({"detail": "Draft still running."}) + "\n"
+        return
+    try:
+        while True:
+            try:
+                event = next(run.events)
+            except (StopIteration, HTTPException) as end:
+                with runs_lock:
+                    if isinstance(end, StopIteration) and key in runs:
+                        runs[key] = None  # Committed. Recover via Neon if the response was lost.
+                    else:
+                        runs.pop(key, None)
+                event = ({"detail": end.detail} if isinstance(end, HTTPException)
+                         else {"result": jsonable_encoder(end.value)})
+                yield json.dumps(event) + "\n"
+                return
+            yield json.dumps(event) + "\n"
+            if "failed" in event:
+                return
+    finally:
+        run.lock.release()
+
+
+def finish(events):
+    """Non-streaming callers use the same pipeline."""
+    while True:
+        try:
+            event = next(events)
+            if "failed" in event:
+                raise HTTPException(502, event["detail"])
+        except StopIteration as end:
+            return end.value
+
+
+def draft_events(data, state):
     started = perf_counter()
-    store = request.app.state.messages
+    store = state.messages
     thread = data.conversation_id
     history = store.history(thread) if thread else []
+    history_ms = (perf_counter() - started) * 1000 if thread else 0
     trace = {}
     try:
-        result = generate_reply(data.message, request.app.state.embeddings, trace,
-                                thread=thread, history=history)
-    finally:
+        result = yield from reply_events(data.message, state.embeddings, trace, thread, history,
+                                         state if data.live else None)
+    except HTTPException:
         trace["duration_ms"] = (perf_counter() - started) * 1000
-        trace_id = export(request.app.state.tracing, trace)
-    result["id"] = str(uuid4())
+        export(state.tracing, trace)
+        raise
+    trace["duration_ms"] = (perf_counter() - started) * 1000
+    exporting = perf_counter()
+    trace_id = export(state.tracing, trace, confirm=not data.live)
+    trace_ms = (perf_counter() - exporting) * 1000
+    result["tracking_missing"] = not trace_id
+    result["id"] = str(data.request_id if data.live and data.request_id else uuid4())
     result["timing"] = messages.timing(trace)
     if "reply" in result and trace["searches"]:
         result["facts"] = cited_facts(result["reply"]["sentences"], confirmed())
-    store.save(data.message, result, trace_id, thread)
+    while True:
+        try:
+            saving = perf_counter()
+            store.save(data.message, result, trace_id, thread)
+            result["timing"]["breakdown_ms"] = {
+                "history": history_ms, "trace": trace_ms, "save": (perf_counter() - saving) * 1000,
+                "searches": [s["breakdown_ms"] for s in trace["searches"]],
+            }
+            break
+        except HTTPException as error:
+            if not data.live or error.status_code != 503:
+                raise
+            yield {"failed": Stage.SAVE, "stage": Stage.SAVE, "timing": result["timing"],
+                   "detail": "Could not save this draft. Your message is still here."}
+            # Only a confirmed absence allows another insert.
+            while True:
+                try:
+                    saved = saved_draft(store, UUID(result["id"]), data)
+                except HTTPException as lookup:
+                    if lookup.status_code != 503:
+                        raise
+                    yield {"failed": Stage.SAVE, "detail": "Could not confirm this save."}
+                    continue
+                if saved is not None:
+                    return saved
+                break
     return result
 
 
@@ -87,9 +223,33 @@ def get_message(message_id: UUID, request: Request):
     return request.app.state.messages.read(message_id)
 
 
+class BrowserWait(BaseModel):
+    milliseconds: int = Field(strict=True, ge=0, le=2147483647)
+
+
+@app.put("/api/messages/{message_id}/wait")
+def visible(message_id: UUID, data: BrowserWait, request: Request):
+    state = request.app.state
+    trace_id = state.messages.visible(message_id, data.milliseconds)
+    if trace_id and not delivered(state.tracing, trace_id):
+        state.messages.missing_trace(message_id)
+        return {"tracking_missing": True}
+    return {}
+
+
 class ConversationSearch(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     query: str = Field(max_length=32000)
+
+
+class Day(BaseModel):
+    start: AwareDatetime
+    end: AwareDatetime
+
+
+@app.post("/api/activity")
+def activity(day: Day, request: Request):
+    return request.app.state.messages.activity(day.start, day.end)
 
 
 @app.post("/api/conversations/search")
@@ -112,6 +272,7 @@ class Comment(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=32000)
     version: UUID | None = None
+    request_id: UUID | None = None
 
 
 class Rating(BaseModel):
@@ -133,7 +294,7 @@ def rate(message_id: UUID, data: Rating, request: Request):
 
 @app.post("/api/messages/{message_id}/comment")
 def comment(message_id: UUID, data: Comment, request: Request):
-    review, trace_id = request.app.state.messages.comment(message_id, data.text, data.version)
+    review, trace_id = request.app.state.messages.comment(message_id, data.text, data.version, data.request_id)
     if trace_id:
         failed_comment(request.app.state.tracing, trace_id, data.text)
     return review
@@ -142,26 +303,54 @@ def comment(message_id: UUID, data: Comment, request: Request):
 @app.post("/api/messages/{message_id}/done")
 def done(message_id: UUID, data: FinalReply, request: Request):
     saved, trace_id = request.app.state.messages.done(message_id, data.text, data.comment.strip(), data.version)
-    score(request.app.state.tracing, trace_id, saved)
+    if not score(request.app.state.tracing, trace_id, saved):
+        saved["tracking_missing"] = True
     return saved
 
 
 def generate_reply(message, model, trace, *, thread=None, history=()):
-    started = perf_counter()
+    return finish(reply_events(message, model, trace, thread, history))
+
+
+embedding_lock = Lock()
+
+
+def reply_events(message, model, trace, thread, history, live=None):
     trace["input"] = {"message_chars": len(message)}
-    try:
-        issues, usage = understand(message, thread=thread, history=history)
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        trace["error"] = "understand"
-        raise HTTPException(502, "Unable to understand the message.") from None
-    usage["duration_ms"] = (perf_counter() - started) * 1000
+    usage = {}
+    while True:
+        yield {"stage": Stage.UNDERSTAND}
+        try:
+            issues, usage = understand(message, thread=thread, history=history, usage=usage)
+            break
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            if not live:
+                trace["error"] = "understand"
+                raise HTTPException(502, "Unable to understand the message.") from None
+            yield {"failed": Stage.UNDERSTAND, "detail": "Unable to understand the message."}
     trace.update(understand=usage, cost_usd=usage["cost_usd"], output={"issues": issues})
     queries = [issue["query"] for issue in issues if issue["label"] == "kb"]
-    try:
-        trace["searches"] = search_queries(queries, model)
-    except SearchUnavailable:
-        trace["error"] = "search"
-        raise HTTPException(503, "Full search is unavailable.") from None
+    trace["searches"] = []
+    while queries:
+        yield {"stage": Stage.SEARCH, "timing": messages.timing(trace)}
+        try:
+            if model is None:
+                raise SearchUnavailable()
+            trace["searches"] = search_queries(queries, model)
+            break
+        except SearchUnavailable:
+            if not live:
+                trace["error"] = "search"
+                raise HTTPException(503, "Full search is unavailable.") from None
+            yield {"failed": Stage.SEARCH, "detail": "Full search is unavailable."}
+            if model is None:
+                with embedding_lock:
+                    if live.embeddings is None:
+                        try:
+                            live.embeddings = load_model()
+                        except Exception:
+                            continue
+                    model = live.embeddings
     results = iter(trace["searches"])
     visible = []
     for issue in issues:
@@ -172,7 +361,8 @@ def generate_reply(message, model, trace, *, thread=None, history=()):
             visible.append(issue)
     response = {"issues": visible}
     try:
-        response.update(write(message, thread_history(thread, history), issues, visible, trace))
+        written = yield from write(message, thread_history(thread, history), issues, visible, trace)
+        response.update(written)
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         trace["error"] = "write"
         raise HTTPException(502, "Unable to write the reply.") from None

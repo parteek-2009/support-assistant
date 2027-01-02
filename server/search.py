@@ -75,25 +75,33 @@ def search(query, model, connect=connect_neon):
     def branch(sql):
         began = perf_counter()
         arg = query
+        name = "cosine" if sql == COSINE else "bm25"
+        measurements = {}
         if sql == COSINE:
             arg = json.dumps(query_vector(model, query), allow_nan=False)
+            measurements["embed"] = (perf_counter() - began) * 1000
+        connecting = perf_counter()
         with connect() as db:
+            querying = perf_counter()
+            measurements[name + "_connect"] = (querying - connecting) * 1000
             if db.read_only is not True:
                 raise ValueError("Expected a read-only connection")
             rows = db.execute(sql, (arg,)).fetchall()
-        return rows, (began - start) * 1000, (perf_counter() - start) * 1000
+            measurements[name + "_query"] = (perf_counter() - querying) * 1000
+        return rows, (began - start) * 1000, (perf_counter() - start) * 1000, measurements
 
     # Separate connections prevent psycopg from serializing the two statements.
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             keyword = pool.submit(branch, KEYWORD)
             semantic = pool.submit(branch, COSINE)
-            words, w_start, w_end = keyword.result()
-            meaning, m_start, m_end = semantic.result()
+            words, w_start, w_end, w_times = keyword.result()
+            meaning, m_start, m_end, m_times = semantic.result()
         cards = rank_cards(words, meaning)
     except Exception:
         raise SearchUnavailable("Full search is unavailable") from None
-    return {"cards": cards, "bm25_start_ms": w_start, "bm25_end_ms": w_end,
+    return {"cards": cards, "breakdown_ms": {**w_times, **m_times},
+            "bm25_start_ms": w_start, "bm25_end_ms": w_end,
             "cosine_start_ms": m_start, "cosine_end_ms": m_end,
             "duration_ms": (perf_counter() - start) * 1000}
 

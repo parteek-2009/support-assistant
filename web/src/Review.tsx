@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUp, Check, FileText, LockKeyhole, Pencil, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -15,51 +15,90 @@ export type Feedback = {
 
 type ReviewProps = {
   id: string
-  notes: ReactNode
+  notes?: ReactNode
   initial?: Feedback
+} & ({
   onSaved: (saved: Saved) => void
   reply: DraftResult['reply']
   children: (compact: boolean) => ReactNode
-}
+} | { reply?: never; onSaved?: never; children?: never })
+
+// Navigation remounts the workspace. Only unsent fields live in this tab.
+type Save = { action: 'rating' | 'comment' | 'done'; body: string; rating?: Feedback['rating'] }
+export const reviews = new Map<string, {
+  text: string; editing: boolean; comment: string; enteredAfterRating: boolean; version: string | null
+  retry?: Save
+}>()
 
 export function Review({ id, reply, notes, initial, children, onSaved }: ReviewProps) {
   const original = reply?.sentences.map(s => s.text).join(' ') ?? ''
-  const [text, setText] = useState(original)
-  const [editing, setEditing] = useState(false)
+  const pending = reviews.get(id)
+  const [text, setText] = useState(pending?.text ?? original)
+  const [editing, setEditing] = useState(pending?.editing ?? false)
   const edited = original !== text
   const [review, setReview] = useState<Feedback>(initial ?? {
     rating: null, version: null, reason: null, comments: [],
   })
-  const [comment, setComment] = useState('')
-  const [enteredAfterRating, setEnteredAfterRating] = useState(false)
+  const [comment, setComment] = useState(pending?.comment ?? '')
+  const [enteredAfterRating, setEnteredAfterRating] = useState(
+    !!pending?.enteredAfterRating && pending.version === review.version)
+  const [retry, setRetry] = useState<Save | undefined>(pending?.retry)
+  useLayoutEffect(() => {
+    if (edited || comment || retry) reviews.set(id, {
+      text, editing, comment, enteredAfterRating, version: review.version, retry,
+    })
+    else reviews.delete(id)
+  }, [id, edited, text, editing, comment, enteredAfterRating, review.version, retry])
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const locked = busy || !!retry
   const [ack, setAck] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const feedbackId = 'feedback-' + id
   const needsReason = review.rating === 'down' && !review.reason
   const fresh = !!comment.trim() && (!needsReason || enteredAfterRating)
   const blocked = !text.trim() ? 'Enter a reply to continue.' : !review.rating
     ? 'Rate this draft to continue.' : needsReason && !fresh ? 'Add a new reason in private chat.' : ''
 
-  async function submit(action: 'rating' | 'comment' | 'done', rating?: Feedback['rating']) {
-    if (busy || (action === 'rating' && rating === review.rating)) return
+  function submit(action: Save['action'], rating?: Feedback['rating']) {
+    if (locked || (action === 'rating' && rating === review.rating)) return
     if ((action === 'comment' && !fresh) || (action === 'done' && blocked)) return
+    const payload = action === 'rating' ? { rating }
+      : action === 'comment' ? { text: comment, version: review.version, request_id: crypto.randomUUID() }
+      : { text, comment, version: review.version }
+    void send({ action, rating, body: JSON.stringify(payload) })
+  }
+
+  async function send(operation: Save) {
+    const { action, rating, body } = operation
     setBusy(true)
-    setError('')
+    setRetry(operation)
     setAck(false)
     try {
-      const payload = action === 'rating' ? { rating }
-        : action === 'comment' ? { text: comment, version: review.version }
-        : { text, comment, version: review.version }
-      const response = await fetch(`/api/messages/${id}/${action}`, {
+      const path = '/api/messages/' + id
+      if (retry && action === 'done') {
+        // Done may already have committed. Never send a second score or replace a saved reply.
+        const response = await fetch(path)
+        if (!response.ok || response.redirected) throw new Error()
+        const saved = await response.json()
+        if (saved.done_at) {
+          if (saved.final_text !== text || saved.review.version !== review.version) throw new Error()
+          reviews.delete(id)
+          return onSaved?.(saved)
+        }
+      }
+      const response = await fetch(path + '/' + action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body,
       })
       if (response.redirected) return window.location.replace('/login')
       if (!response.ok) throw new Error()
       const data = await response.json()
-      if (action === 'done') return onSaved(data)
+      setRetry(undefined)
+      if (action === 'done') {
+        reviews.delete(id)
+        return onSaved?.(data)
+      }
       setReview(data)
       if (action === 'comment') {
         setComment('')
@@ -69,7 +108,7 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
         requestAnimationFrame(() => input.current?.focus())
       }
     } catch {
-      setError('Could not save your review. Your changes are still here.')
+      setRetry(operation)
     } finally {
       setBusy(false)
     }
@@ -85,7 +124,7 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
           </div>
           {editing ? (
             <Textarea autoFocus aria-label="Edit reply" className="reply-editor"
-              value={text} disabled={busy} onChange={event => setText(event.target.value)} />
+              value={text} disabled={locked} onChange={event => setText(event.target.value)} />
           ) : edited && <p>{text}</p>}
           {children(editing || edited)}
           {edited && <small className="edit-hint">Edited · Check the original sources against your changes.</small>}
@@ -93,16 +132,16 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
             <div role="group" aria-label="Rate this draft" className="rating">
               {(['up', 'down'] as const).map(value => (
                 <Button key={value} size="icon-sm" variant="ghost" aria-label={'Thumbs ' + value}
-                  aria-pressed={review.rating === value} disabled={busy}
+                  aria-pressed={(retry?.rating ?? review.rating) === value} disabled={locked}
                   onClick={() => submit('rating', value)}>
                   {value === 'up' ? <ThumbsUp /> : <ThumbsDown />}
                 </Button>
               ))}
             </div>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setEditing(!editing)}>
+            <Button variant="ghost" size="sm" disabled={locked} onClick={() => setEditing(!editing)}>
               <Pencil /> {editing ? 'Preview' : 'Edit'}
             </Button>
-            <Button size="sm" disabled={busy || !!blocked} aria-describedby="review-hint"
+            <Button size="sm" disabled={locked || !!blocked} aria-describedby="review-hint"
               onClick={() => submit('done')}><Check />Done</Button>
           </div>
           <small id="review-hint" role="status">{blocked}</small>
@@ -113,11 +152,11 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
         {notes}
         {review.comments.map((item, i) => <p key={i} className="comment">{item}</p>)}
         {review.reason && <p className="comment"><b>Rating reason</b><span>{review.reason}</span></p>}
-        {needsReason && <label htmlFor="feedback">What needs changing?</label>}
+        {needsReason && <label htmlFor={feedbackId}>What needs changing?</label>}
         <div className="private-input">
-          <Textarea id="feedback" ref={input} aria-label="Private feedback" value={comment}
+          <Textarea id={feedbackId} ref={input} aria-label="Private feedback" value={comment}
             placeholder={needsReason ? 'Give a reason for your rating…' : 'Leave private feedback…'}
-            disabled={busy} onChange={e => {
+            disabled={locked} onChange={e => {
               if (needsReason && e.target.value.trim() !== comment.trim()) setEnteredAfterRating(true)
               setComment(e.target.value)
               setAck(false)
@@ -128,11 +167,14 @@ export function Review({ id, reply, notes, initial, children, onSaved }: ReviewP
                 submit('comment')
               }
             }} />
-          <Button size="icon-sm" aria-label="Add private message" disabled={busy || !fresh}
+          <Button size="icon-sm" aria-label="Add private message" disabled={locked || !fresh}
             onClick={() => submit('comment')}><ArrowUp /></Button>
         </div>
         {ack && <p role="status">Feedback saved for this message.</p>}
-        {error && <p role="alert">{error}</p>}
+        {retry && !busy && <div className="interruption">
+          <p role="alert">Could not save your review. Keep this tab open and try again. Refreshing or closing it may lose your changes.</p>
+          <Button onClick={() => send(retry)}>Retry save</Button>
+        </div>}
       </section>
     </>
   )
